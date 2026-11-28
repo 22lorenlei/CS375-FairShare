@@ -13,6 +13,7 @@ let receiptForm = document.getElementById("receiptForm");
 let itemsDiv = document.getElementById("receiptItems");
 let formMessage = document.getElementById("receiptFormMessage");
 let saving = false;
+let editingId = null;
 
 // Helpers for creating receipt content safely.
 function element(tag, text, className) {
@@ -130,6 +131,10 @@ async function loadReceipts() {
             element("p", description)
         );
 
+        if (receipt.has_photo) {
+            info.appendChild(element("span", "Photo attached", "receipt-muted"));
+        }
+
         let controls = element("div", undefined, "receipt-card-actions");
         let viewButton = action("View Receipt", function () {
             openReceipt(receipt.id);
@@ -150,21 +155,55 @@ function itemValues() {
         return {
             name: row.querySelector('[data-field="name"]').value.trim(),
             quantity: Number(row.querySelector('[data-field="quantity"]').value),
-            unitPrice: row.querySelector('[data-field="price"]').value
+            unitPrice: row.querySelector('[data-field="price"]').value,
+            members: Array.from(row.querySelectorAll('input[type="checkbox"]:checked')).map(function (box) {
+                return Number(box.value);
+            })
         };
     });
 }
 
-function summary(data, container) {
-    container.appendChild(element("h3", "Receipt total"));
-
-    let totals = element("dl", undefined, "receipt-totals");
-    totals.append(
-        element("dt", "Total"),
-        element("dd", dollars(data.totalCents))
+function calculateForm() {
+    return ReceiptMath.calculate(
+        itemValues(),
+        document.getElementById("receiptTax").value,
+        document.getElementById("receiptTip").value
     );
+}
 
+function summary(data, container, payer) {
+    container.appendChild(element("h3", "Receipt total"));
+    let totals = element("dl", undefined, "receipt-totals");
+    let amounts = [
+        ["Subtotal", data.subtotalCents],
+        ["Tax", data.taxCents || 0],
+        ["Tip", data.tipCents || 0],
+        ["Total", data.totalCents]
+    ];
+
+    amounts.forEach(function (row) {
+        totals.append(element("dt", row[0]), element("dd", dollars(row[1])));
+    });
     container.appendChild(totals);
+
+    if (!data.shares) {
+        container.appendChild(element("p", "This receipt has no member assignments yet. Its creator can edit it to add splits.", "receipt-muted"));
+        return;
+    }
+
+    container.appendChild(element("h3", "Per-person breakdown"));
+    let rows = data.shares.map(function (share) {
+        return [
+            username(share.userId),
+            dollars(share.itemsCents),
+            dollars(share.taxCents),
+            dollars(share.tipCents),
+            dollars(share.totalCents),
+            share.userId === Number(payer) ? "Payer's own share" : dollars(share.totalCents)
+        ];
+    });
+    container.appendChild(makeTable(["Member", "Items", "Tax", "Tip", "Total share", "Owes payer"], rows));
+    container.appendChild(element("p", "Amounts owed are to " + username(payer) + ". Payment tracking is not included here.", "receipt-muted"));
 }
 
 function makeTable(headers, rows) {
@@ -199,28 +238,29 @@ function updatePreview() {
     preview.replaceChildren();
 
     try {
-        let totals = ReceiptMath.calculate(itemValues());
-        summary(totals, preview);
+        let totals = calculateForm();
+        summary(totals, preview, document.getElementById("receiptPaidBy").value);
     } catch (error) {
         preview.appendChild(element("p", error.message, "receipt-muted"));
     }
 }
 
 // Add a blank item row to the receipt form.
-function addItem() {
+function addItem(item) {
     if (itemsDiv.children.length >= 100) {
         formMessage.textContent = "Maximum 100 items.";
         return;
     }
 
+    item = item || { name: "", quantity: 1, unitPrice: "", members: [] };
     let row = element("fieldset", undefined, "receipt-item");
     row.appendChild(element("legend", "Receipt item"));
 
     let fields = element("div", undefined, "receipt-item-fields");
     let inputs = [
-        { label: "Item name", field: "name", type: "text", value: "" },
-        { label: "Quantity", field: "quantity", type: "number", value: "1" },
-        { label: "Price per item ($)", field: "price", type: "number", value: "" }
+        { label: "Item name", field: "name", type: "text", value: item.name },
+        { label: "Quantity", field: "quantity", type: "number", value: item.quantity },
+        { label: "Price per item ($)", field: "price", type: "number", value: item.unitPrice }
     ];
 
     inputs.forEach(function (entry) {
@@ -250,33 +290,72 @@ function addItem() {
         updatePreview();
     }, "receipt-delete");
 
-    row.append(fields, removeButton);
+    let members = element("div", undefined, "receipt-member-options");
+    tripData.members.forEach(function (member) {
+        let checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.value = member.id;
+        checkbox.checked = (item.members || []).includes(member.id);
+
+        let label = element("label");
+        label.append(checkbox, document.createTextNode(member.username));
+        members.appendChild(label);
+    });
+
+    let everyoneButton = action("Select everyone", function () {
+        members.querySelectorAll("input").forEach(function (box) {
+            box.checked = true;
+        });
+        updatePreview();
+    }, "receipt-text-button");
+
+    row.append(
+        fields,
+        element("p", "Shared equally by:", "receipt-muted"),
+        members,
+        everyoneButton,
+        removeButton
+    );
     itemsDiv.appendChild(row);
     updatePreview();
 }
 
-function showEditor() {
+function showEditor(receipt) {
+    editingId = receipt ? receipt.id : null;
     receiptForm.reset();
     itemsDiv.replaceChildren();
     formMessage.textContent = "";
+    document.getElementById("receiptEditorTitle").textContent = receipt ? "Edit Receipt" : "Add Receipt";
+    document.getElementById("receiptTitle").value = receipt ? receipt.title : "";
+    document.getElementById("receiptCategory").value = receipt ? receipt.category : "Food";
 
     let today = new Date();
     let year = today.getFullYear();
     let month = String(today.getMonth() + 1).padStart(2, "0");
     let day = String(today.getDate()).padStart(2, "0");
-    document.getElementById("receiptDate").value = year + "-" + month + "-" + day;
+    document.getElementById("receiptDate").value = receipt ? receipt.date : year + "-" + month + "-" + day;
 
     let payer = document.getElementById("receiptPaidBy");
     payer.replaceChildren();
-
     tripData.members.forEach(function (member) {
         let option = element("option", member.username);
         option.value = member.id;
         payer.appendChild(option);
     });
+    payer.value = receipt ? receipt.paid_by : tripData.userId;
+    document.getElementById("receiptTax").value = receipt ? ((receipt.breakdown.taxCents || 0) / 100).toFixed(2) : "0";
+    document.getElementById("receiptTip").value = receipt ? ((receipt.breakdown.tipCents || 0) / 100).toFixed(2) : "0";
+    document.getElementById("currentReceiptPhoto").hidden = !receipt || !receipt.has_photo;
 
-    payer.value = tripData.userId;
-    addItem();
+    if (receipt && receipt.has_photo) {
+        document.getElementById("currentReceiptPhotoLink").href = apiPath(receipt.id) + "/photo";
+    }
+
+    if (receipt) {
+        receipt.items.forEach(addItem);
+    } else {
+        addItem();
+    }
     editor.showModal();
 }
 
@@ -286,7 +365,9 @@ document.getElementById("addReceipt").addEventListener("click", function () {
     }
 });
 
-document.getElementById("addReceiptItem").addEventListener("click", addItem);
+document.getElementById("addReceiptItem").addEventListener("click", function () {
+    addItem();
+});
 
 document.getElementById("closeReceiptEditor").addEventListener("click", function () {
     if (!saving) {
@@ -306,6 +387,34 @@ editor.addEventListener("cancel", function (event) {
 
 receiptForm.addEventListener("input", updatePreview);
 
+document.getElementById("receiptPhoto").addEventListener("change", function () {
+    if (this.files.length) {
+        document.getElementById("removeReceiptPhoto").checked = false;
+    }
+});
+
+function readPhoto(file) {
+    return new Promise(function (resolve, reject) {
+        if (!file) {
+            resolve(null);
+            return;
+        }
+        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+            reject(new Error("Choose a JPG, PNG, or WebP photo under 5 MB."));
+            return;
+        }
+
+        let reader = new FileReader();
+        reader.onload = function () {
+            resolve(reader.result);
+        };
+        reader.onerror = function () {
+            reject(new Error("Could not read receipt photo."));
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
 // Save the receipt and let the server create its linked expense.
 receiptForm.addEventListener("submit", async function (event) {
     event.preventDefault();
@@ -318,7 +427,7 @@ receiptForm.addEventListener("submit", async function (event) {
     let button = document.getElementById("saveReceipt");
 
     try {
-        ReceiptMath.calculate(itemValues());
+        calculateForm();
         saving = true;
         button.disabled = true;
 
@@ -327,11 +436,15 @@ receiptForm.addEventListener("submit", async function (event) {
             date: document.getElementById("receiptDate").value,
             category: document.getElementById("receiptCategory").value,
             paidBy: Number(document.getElementById("receiptPaidBy").value),
-            items: itemValues()
+            items: itemValues(),
+            tax: document.getElementById("receiptTax").value,
+            tip: document.getElementById("receiptTip").value,
+            removePhoto: document.getElementById("removeReceiptPhoto").checked,
+            photo: await readPhoto(document.getElementById("receiptPhoto").files[0])
         };
 
-        let result = await request(apiPath(), {
-            method: "POST",
+        let result = await request(apiPath(editingId), {
+            method: editingId ? "PUT" : "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body)
         });
@@ -370,12 +483,52 @@ async function openReceipt(id) {
                 item.name,
                 item.quantity,
                 money.format(Number(item.unitPrice)),
-                dollars(item.totalCents)
+                dollars(item.totalCents),
+                item.allocations ? item.allocations.map(function (part) {
+                    return username(part.id) + ": " + dollars(part.amount);
+                }).join(", ") : "Not assigned"
             ];
         });
 
-        details.appendChild(makeTable(["Item", "Qty", "Unit price", "Total"], rows));
-        summary(receipt.breakdown, details);
+        details.appendChild(makeTable(["Item", "Qty", "Unit price", "Total", "Assigned shares"], rows));
+        summary(receipt.breakdown, details, receipt.paid_by);
+
+        if (receipt.has_photo) {
+            let link = element("a", "Open receipt photo");
+            link.href = apiPath(id) + "/photo";
+            link.target = "_blank";
+            link.rel = "noopener";
+
+            let photo = document.createElement("img");
+            photo.src = link.href;
+            photo.alt = "Receipt photo: " + receipt.title;
+            photo.className = "receipt-photo";
+            details.append(link, photo);
+        }
+
+        if (receipt.created_by === tripData.userId) {
+            let controls = element("div", undefined, "receipt-card-actions");
+            controls.appendChild(action("Edit Receipt", function () {
+                viewer.close();
+                showEditor(receipt);
+            }));
+            controls.appendChild(action("Delete Receipt", async function () {
+                if (!window.confirm('Delete "' + receipt.title + '" and its linked expense? This cannot be undone.')) {
+                    return;
+                }
+
+                this.disabled = true;
+                try {
+                    await request(apiPath(id), { method: "DELETE" });
+                    viewer.close();
+                    await loadReceipts();
+                } catch (error) {
+                    details.appendChild(element("p", error.message));
+                    this.disabled = false;
+                }
+            }, "receipt-delete"));
+            details.appendChild(controls);
+        }
 
         if (!viewer.open) {
             viewer.showModal();

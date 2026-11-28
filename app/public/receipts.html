@@ -12,7 +12,7 @@
 <main class="container">
     <div id="trip-header"></div>
     <div class="page-heading">
-        <div><h1>Receipts</h1><p>Add and view itemized receipts for your trip.</p></div>
+        <div><h1>Receipts</h1><p>Assign items and see each person's share.</p></div>
         <button id="addReceipt" class="dark-button" disabled>+ Add Receipt</button>
     </div>
     <p id="pageMessage" role="status"></p>
@@ -21,7 +21,7 @@
 <dialog id="receiptEditor" class="receipt-dialog" aria-labelledby="receiptEditorTitle">
     <button type="button" class="receipt-close" id="closeReceiptEditor" aria-label="Close receipt form">&times;</button>
     <h2 id="receiptEditorTitle">Add Receipt</h2>
-    <p class="receipt-muted">Enter receipt items to calculate the total.</p>
+    <p class="receipt-muted">Items are shared equally by selected members. Tax and tip follow each person's item subtotal.</p>
     <form id="receiptForm">
         <div class="receipt-fields">
             <label>Store / Receipt name<input id="receiptTitle" maxlength="150" required></label>
@@ -31,6 +31,18 @@
         </div>
         <div class="receipt-items-heading"><h3>Items</h3><button type="button" id="addReceiptItem" class="view-button">+ Add Item</button></div>
         <div id="receiptItems"></div>
+        <div class="receipt-fields">
+            <label>Tax ($)<input id="receiptTax" type="number" min="0" max="99999999.99" step="0.01" value="0" required></label>
+            <label>Tip ($)<input id="receiptTip" type="number" min="0" max="99999999.99" step="0.01" value="0" required></label>
+        </div>
+        <label class="receipt-photo-label">Receipt photo (optional, JPG / PNG / WebP, max 5 MB)
+            <input id="receiptPhoto" type="file" accept="image/jpeg,image/png,image/webp">
+        </label>
+        <p class="receipt-muted">Photos are saved for reference. Enter receipt items manually.</p>
+        <div id="currentReceiptPhoto" hidden>
+            <a id="currentReceiptPhotoLink" target="_blank" rel="noopener">View saved photo</a>
+            <label><input type="checkbox" id="removeReceiptPhoto"> Remove saved photo</label>
+        </div>
         <div id="receiptPreview" class="receipt-panel" aria-live="polite"></div>
         <p id="receiptFormMessage" role="alert"></p>
         <button type="submit" id="saveReceipt" class="dark-button full-button">Save Receipt</button>

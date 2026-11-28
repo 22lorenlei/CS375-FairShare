@@ -17,6 +17,7 @@ const hostname = "localhost";
 const env = require("../env.json");
 const pool = new pg.Pool(env);
 
+app.use("/trips/:tripId/receipts", express.json({ limit: "8mb" }));
 app.use(express.json());
 // Remember the logged-in user on the server.
 
@@ -1308,7 +1309,7 @@ app.delete("/trips/:tripId/expenses/:expenseId", requireLogin, requireTripMember
     try {
         let result = await pool.query("DELETE FROM expenses WHERE id = $1 AND group_id = $2 AND NOT EXISTS (SELECT 1 FROM receipts WHERE expense_id = expenses.id) RETURNING id",
             [expenseId, req.params.tripId]);
-        if (!result.rows.length) return res.status(409).json({ error: "Expense not found or linked to a receipt. Receipt expenses cannot be deleted in this version." });
+        if (!result.rows.length) return res.status(409).json({ error: "Expense not found or linked to a receipt. Delete receipt expenses from the Receipts page." });
         res.json({ message: "Expense deleted" });
     } catch (error) {
         console.log(error);
@@ -1319,31 +1320,22 @@ app.delete("/trips/:tripId/expenses/:expenseId", requireLogin, requireTripMember
 // Receipt routes
 function getReceiptId(req) {
     let id = Number(req.params.receiptId);
-
     if (!Number.isSafeInteger(id) || id < 1) {
         throw new Error("Invalid receipt.");
     }
-
     return id;
 }
 
 function validateReceipt(body) {
-    let { title, date, category, paidBy, items } = body || {};
+    let { title, date, category, paidBy, items, tax, tip } = body || {};
     let categories = ["Lodging", "Food", "Transportation", "Activities", "Other"];
-
-    if (typeof title !== "string" ||
-        !title.trim() ||
-        title.length > 150 ||
-        !categories.includes(category) ||
-        !Number.isSafeInteger(paidBy) ||
-        paidBy < 1 ||
-        typeof date !== "string" ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    if (typeof title !== "string" || !title.trim() || title.length > 150 ||
+        !categories.includes(category) || !Number.isSafeInteger(paidBy) || paidBy < 1 ||
+        typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
         throw new Error("Enter a receipt name, date, category, and payer.");
     }
 
     let parsed = new Date(date + "T00:00:00Z");
-
     if (isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
         throw new Error("Invalid receipt date.");
     }
@@ -1353,24 +1345,52 @@ function validateReceipt(body) {
         date,
         category,
         paidBy,
-        ...calculateReceipt(items)
+        ...calculateReceipt(items, tax, tip)
     };
 }
 
-// List receipts for a trip.
+function receiptPhoto(photo) {
+    if (photo === undefined || photo === null) {
+        return null;
+    }
+    if (typeof photo !== "string" || photo.length > 7100000) {
+        throw new Error("Photo must be a JPG, PNG, or WebP under 5 MB.");
+    }
+
+    let match = photo.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/);
+    if (!match) {
+        throw new Error("Upload a JPG, PNG, or WebP photo.");
+    }
+
+    let bytes = Buffer.from(match[2], "base64");
+    if (bytes.length < 12 || bytes.length > 5 * 1024 * 1024) {
+        throw new Error("Invalid photo or photo exceeds 5 MB.");
+    }
+
+    let valid;
+    if (match[1] === "image/jpeg") {
+        valid = bytes.subarray(0, 3).equals(Buffer.from([255, 216, 255]));
+    } else if (match[1] === "image/png") {
+        valid = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    } else {
+        valid = bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP";
+    }
+    if (!valid) {
+        throw new Error("The file does not match its image type.");
+    }
+    return { bytes: bytes, mime: match[1] };
+}
+
 app.get("/trips/:tripId/receipts", requireLogin, requireTripMember, async (req, res) => {
     try {
         let result = await pool.query(
-            `SELECT r.id, r.title, r.category,
-                    TO_CHAR(r.receipt_date, 'YYYY-MM-DD') AS date,
-                    r.total, r.paid_by, r.created_by, u.username AS payer
-             FROM receipts r
-             JOIN users u ON u.id = r.paid_by
-             WHERE r.group_id = $1
-             ORDER BY r.receipt_date DESC, r.id DESC`,
+            `SELECT r.id, r.title, r.category, TO_CHAR(r.receipt_date, 'YYYY-MM-DD') AS date,
+                    r.total, r.paid_by, r.created_by, u.username AS payer,
+                    (r.photo IS NOT NULL) AS has_photo
+             FROM receipts r JOIN users u ON u.id = r.paid_by
+             WHERE r.group_id = $1 ORDER BY r.receipt_date DESC, r.id DESC`,
             [req.params.tripId]
         );
-
         res.json({ receipts: result.rows });
     } catch (error) {
         console.error(error);
@@ -1378,55 +1398,60 @@ app.get("/trips/:tripId/receipts", requireLogin, requireTripMember, async (req, 
     }
 });
 
-// Load one receipt and its itemized total.
+app.get("/trips/:tripId/receipts/:receiptId/photo", requireLogin, requireTripMember, async (req, res) => {
+    try {
+        let result = await pool.query(
+            "SELECT photo, photo_type FROM receipts WHERE id = $1 AND group_id = $2",
+            [getReceiptId(req), req.params.tripId]
+        );
+        if (!result.rows[0] || !result.rows[0].photo) {
+            return res.status(404).json({ error: "Photo not found." });
+        }
+        res.set({
+            "Content-Type": result.rows[0].photo_type,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store"
+        });
+        res.send(result.rows[0].photo);
+    } catch (error) {
+        res.status(400).json({ error: "Could not load photo." });
+    }
+});
+
 app.get("/trips/:tripId/receipts/:receiptId", requireLogin, requireTripMember, async (req, res) => {
     try {
         let result = await pool.query(
-            `SELECT id, expense_id, title, category,
-                    TO_CHAR(receipt_date, 'YYYY-MM-DD') AS date,
-                    paid_by, created_by, items, breakdown
-             FROM receipts
-             WHERE id = $1 AND group_id = $2`,
+            `SELECT id, expense_id, title, category, TO_CHAR(receipt_date, 'YYYY-MM-DD') AS date,
+                    paid_by, created_by, items, breakdown, (photo IS NOT NULL) AS has_photo
+             FROM receipts WHERE id = $1 AND group_id = $2`,
             [getReceiptId(req), req.params.tripId]
         );
-
         if (!result.rows.length) {
             return res.status(404).json({ error: "Receipt not found." });
         }
-
         res.json(result.rows[0]);
     } catch (error) {
         res.status(400).json({ error: "Could not load receipt." });
     }
 });
 
-// Save the receipt and its expense together so neither is saved alone.
-app.post("/trips/:tripId/receipts", requireLogin, requireTripMember, async (req, res) => {
+// Keep the receipt and its single linked expense in sync within one transaction.
+async function saveReceipt(req, res) {
     let data;
-
+    let photo;
+    let id;
     try {
-        let body = req.body || {};
-        let hasAssignments = Array.isArray(body.items) && body.items.some(function (item) {
-            return item && item.members !== undefined;
-        });
-
-        if (body.photo || hasAssignments || body.tax !== undefined || body.tip !== undefined) {
-            return res.status(400).json({
-                error: "This version supports manual receipt items and totals only."
-            });
-        }
-
-        data = validateReceipt(body);
+        data = validateReceipt(req.body);
+        photo = receiptPhoto(req.body.photo);
+        id = req.method === "PUT" ? getReceiptId(req) : null;
     } catch (error) {
         return res.status(400).json({ error: error.message });
     }
 
     let client;
-
     try {
         client = await pool.connect();
         await client.query("BEGIN");
-
         let members = await client.query(
             "SELECT user_id FROM group_members WHERE group_id = $1 FOR SHARE",
             [req.params.tripId]
@@ -1434,62 +1459,101 @@ app.post("/trips/:tripId/receipts", requireLogin, requireTripMember, async (req,
         let allowed = new Set(members.rows.map(function (row) {
             return row.user_id;
         }));
-
-        if (!allowed.has(req.session.user.id) || !allowed.has(data.paidBy)) {
+        let invalidAssignee = data.items.some(function (item) {
+            return item.members.some(function (userId) {
+                return !allowed.has(userId);
+            });
+        });
+        if (!allowed.has(req.session.user.id) || !allowed.has(data.paidBy) || invalidAssignee) {
             await client.query("ROLLBACK");
-            return res.status(400).json({ error: "The payer must be a trip member." });
+            return res.status(400).json({ error: "The payer and selected people must be trip members." });
         }
 
         let total = (data.totalCents / 100).toFixed(2);
-        let expense = await client.query(
-            `INSERT INTO expenses
-                (group_id, description, category, amount, expense_date, paid_by, created_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
-             RETURNING id`,
-            [
-                req.params.tripId,
-                data.title,
-                data.category,
-                total,
-                data.date,
-                data.paidBy,
-                req.session.user.id
-            ]
-        );
+        let expenseId;
+        if (id) {
+            let existing = await client.query(
+                "SELECT expense_id, created_by FROM receipts WHERE id = $1 AND group_id = $2 FOR UPDATE",
+                [id, req.params.tripId]
+            );
+            if (!existing.rows.length || existing.rows[0].created_by !== req.session.user.id) {
+                await client.query("ROLLBACK");
+                return res.status(403).json({ error: "Only the receipt creator can edit it." });
+            }
+            expenseId = existing.rows[0].expense_id;
+            await client.query(
+                "UPDATE expenses SET description=$1, category=$2, amount=$3, expense_date=$4, paid_by=$5 WHERE id=$6",
+                [data.title, data.category, total, data.date, data.paidBy, expenseId]
+            );
+        } else {
+            let expense = await client.query(
+                `INSERT INTO expenses(group_id, description, category, amount, expense_date, paid_by, created_by)
+                 VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+                [req.params.tripId, data.title, data.category, total, data.date, data.paidBy, req.session.user.id]
+            );
+            expenseId = expense.rows[0].id;
+        }
 
-        let receipt = await client.query(
-            `INSERT INTO receipts
-                (title, category, receipt_date, paid_by, total, items, breakdown,
-                 group_id, expense_id, created_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-             RETURNING id`,
-            [
-                data.title,
-                data.category,
-                data.date,
-                data.paidBy,
-                total,
-                JSON.stringify(data.items),
-                JSON.stringify(data),
-                req.params.tripId,
-                expense.rows[0].id,
-                req.session.user.id
-            ]
-        );
-
+        let values = [
+            data.title,
+            data.category,
+            data.date,
+            data.paidBy,
+            total,
+            JSON.stringify(data.items),
+            JSON.stringify(data),
+            photo ? photo.bytes : null,
+            photo ? photo.mime : null
+        ];
+        if (id) {
+            await client.query(
+                `UPDATE receipts SET title=$1, category=$2, receipt_date=$3, paid_by=$4, total=$5, items=$6, breakdown=$7,
+                 photo=CASE WHEN $10 THEN NULL WHEN $8::bytea IS NOT NULL THEN $8 ELSE photo END,
+                 photo_type=CASE WHEN $10 THEN NULL WHEN $8::bytea IS NOT NULL THEN $9 ELSE photo_type END
+                 WHERE id=$11`,
+                [...values, req.body.removePhoto === true && !photo, id]
+            );
+        } else {
+            let receipt = await client.query(
+                `INSERT INTO receipts(title,category,receipt_date,paid_by,total,items,breakdown,photo,photo_type,group_id,expense_id,created_by)
+                 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+                [...values, req.params.tripId, expenseId, req.session.user.id]
+            );
+            id = receipt.rows[0].id;
+        }
         await client.query("COMMIT");
-        res.status(201).json({ id: receipt.rows[0].id });
+        res.status(req.method === "PUT" ? 200 : 201).json({ id: id });
     } catch (error) {
         if (client) {
             await client.query("ROLLBACK");
         }
-
         console.error(error);
         res.status(500).json({ error: "Could not save receipt." });
     } finally {
         if (client) {
             client.release();
         }
+    }
+}
+
+app.post("/trips/:tripId/receipts", requireLogin, requireTripMember, saveReceipt);
+app.put("/trips/:tripId/receipts/:receiptId", requireLogin, requireTripMember, saveReceipt);
+
+app.delete("/trips/:tripId/receipts/:receiptId", requireLogin, requireTripMember, async (req, res) => {
+    try {
+        // The foreign key removes the receipt when its linked expense is deleted.
+        let result = await pool.query(
+            `DELETE FROM expenses WHERE id IN
+             (SELECT expense_id FROM receipts WHERE id=$1 AND group_id=$2 AND created_by=$3) RETURNING id`,
+            [getReceiptId(req), req.params.tripId, req.session.user.id]
+        );
+        if (!result.rows.length) {
+            return res.status(403).json({ error: "Receipt not found or only its creator can delete it." });
+        }
+        res.json({ message: "Receipt and linked expense deleted." });
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ error: "Could not delete receipt." });
     }
 });
 
