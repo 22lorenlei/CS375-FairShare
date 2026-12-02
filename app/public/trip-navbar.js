@@ -7,13 +7,10 @@ function loadTripNavigation(activePage) {
     })
     .then((html) => {
       let documentCopy = new DOMParser().parseFromString(html, "text/html");
-
       let header = documentCopy.querySelector(".trip-page-header");
-
       let navigation = documentCopy.querySelector(".trip-navigation");
 
       document.getElementById("trip-header").appendChild(header);
-
       document.getElementById("trip-header").appendChild(navigation);
 
       document.getElementById("overview-link").href =
@@ -28,26 +25,16 @@ function loadTripNavigation(activePage) {
       document.getElementById("expenses-link").href =
         "/trip-details.html?tripId=" + encodeURIComponent(tripId);
 
-      if (activePage == "itinerary") {
-        document.getElementById("itinerary-link").classList.add("active-trip-link");
-        document.getElementById("itinerary-link").setAttribute("aria-current", "page");
-      }
+      document.getElementById("receipts-link").href =
+        "/receipts.html?tripId=" + encodeURIComponent(tripId);
 
-      if (activePage == "expenses") {
-        document.getElementById("expenses-link").classList.add("active-trip-link");
-        document.getElementById("expenses-link").setAttribute("aria-current", "page");
-      }
+      document.getElementById("members-link").href =
+        "/members.html?tripId=" + encodeURIComponent(tripId);
 
-      if (activePage == "overview") {
-        document
-          .getElementById("overview-link")
-          .classList.add("active-trip-link");
-      }
-
-      if (activePage == "travel") {
-        document
-          .getElementById("travel-link")
-          .classList.add("active-trip-link");
+      let activeLink = document.getElementById(activePage + "-link");
+      if (activeLink) {
+        activeLink.classList.add("active-trip-link");
+        activeLink.setAttribute("aria-current", "page");
       }
 
       return fetch("/api/trips/" + tripId);
@@ -57,12 +44,9 @@ function loadTripNavigation(activePage) {
     })
     .then((body) => {
       document.getElementById("trip-name").textContent = body.trip_name;
-
-      document.getElementById("trip-destination").textContent =
-        body.destination;
+      document.getElementById("trip-destination").textContent = body.destination;
 
       let startDate = body.start_date.substring(0, 10);
-
       let endDate = body.end_date.substring(0, 10);
 
       document.getElementById("trip-dates").textContent =
