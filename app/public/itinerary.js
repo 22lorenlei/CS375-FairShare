@@ -1,4 +1,4 @@
-// FairShare itinerary - month view for a single trip.
+// FairShare itinerary - month and day views for a single trip.
 // Uses the same /trips, /loadEvents and /addEvent routes as the My Trips page.
 let currentDate = new Date();
 let events = [];
@@ -12,9 +12,12 @@ let cancelEditButton = document.getElementById("cancelEditButton");
 let detailsModal = document.getElementById("detailsModal");
 let deleteEventButton = document.getElementById("deleteEventButton");
 let saveChangesButton = document.getElementById("saveChangesButton");
+let dayView = document.getElementById("dayView");
 
-function dateText(year, month, day) {
-    return year + "-" + String(month + 1).padStart(2, "0") + "-" + String(day).padStart(2, "0");
+function dateText(date) {
+    let month = String(date.getMonth() + 1).padStart(2, "0");
+    let day = String(date.getDate()).padStart(2, "0");
+    return date.getFullYear() + "-" + month + "-" + day;
 }
 
 function formatDate(value) {
@@ -22,6 +25,21 @@ function formatDate(value) {
     let parts = value.substring(0, 10).split("-");
     let date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
     return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function minutesFromTime(time) {
+    let parts = time.split(":");
+    return Number(parts[0]) * 60 + Number(parts[1]);
+}
+
+function timeLabel(minutes) {
+    let hour = Math.floor(minutes / 60) % 24;
+    let minute = String(minutes % 60).padStart(2, "0");
+    let period = "AM";
+    if (hour >= 12) period = "PM";
+    if (hour > 12) hour -= 12;
+    if (hour === 0) hour = 12;
+    return hour + ":" + minute + " " + period;
 }
 
 function showMessage(text, type) {
@@ -77,8 +95,8 @@ function loadEvents() {
     .then(function (data) {
         events = Array.isArray(data.result) ? data.result : [];
         events.sort(function (a, b) {
-            let startA = a.start_date || "";
-            let startB = b.start_date || "";
+            let startA = (a.start_date || "") + (a.start_time || "");
+            let startB = (b.start_date || "") + (b.start_time || "");
             return startA.localeCompare(startB);
         });
         document.getElementById("eventCount").textContent = events.length;
@@ -103,6 +121,14 @@ function loadTrip() {
         }
         document.getElementById("tripDetails").textContent = details.join("  •  ");
 
+        let tripStart = (selectedTrip.start_date || "").substring(0, 10);
+        let tripEnd = (selectedTrip.end_date || "").substring(0, 10);
+        let dateInputs = ["eventStartDate", "eventEndDate", "editStartDate", "editEndDate"];
+        for (let id of dateInputs) {
+            document.getElementById(id).min = tripStart;
+            document.getElementById(id).max = tripEnd;
+        }
+
         // Start on the month the trip begins, not necessarily the current month.
         if (selectedTrip.start_date) {
             let parts = selectedTrip.start_date.substring(0, 10).split("-");
@@ -118,11 +144,17 @@ function loadTrip() {
 }
 
 function showEventDetails(item) {
+    detailsModal.classList.remove("editing");
     document.getElementById("detailsTitle").textContent = item.event_name || "Event";
     document.getElementById("detailCategory").textContent = item.category || "Not set";
     let start = formatDate(item.start_date);
     let end = formatDate(item.end_date || item.start_date);
     document.getElementById("detailDates").textContent = start === end ? start : start + " - " + end;
+    let time = "No time set";
+    if (item.start_time && item.end_time) {
+        time = timeLabel(minutesFromTime(item.start_time)) + " – " + timeLabel(minutesFromTime(item.end_time));
+    }
+    document.getElementById("detailTime").textContent = time;
     document.getElementById("detailLocation").textContent = item.location || "Not set";
     let price = Number(item.total_price);
     document.getElementById("detailPrice").textContent = item.total_price == null || !Number.isFinite(price)
@@ -133,7 +165,9 @@ function showEventDetails(item) {
     	document.getElementById("editEventName").value = item.event_name || "Event";
 	document.getElementById("editCategory").value = item.category || "Not set";
 	document.getElementById("editStartDate").value = item.start_date;
-	document.getElementById("editEndDate").value = item.end_date || "item.start_date";
+	document.getElementById("editEndDate").value = item.end_date || item.start_date;
+	document.getElementById("editStartTime").value = item.start_time || "";
+	document.getElementById("editEndTime").value = item.end_time || "";
 	document.getElementById("editPrice").value = item.total_price;
 	document.getElementById("editEventLocation").value = item.location || "Not set";
 }
@@ -149,86 +183,187 @@ function addEvent(date) {
     document.getElementById("eventName").focus();
 }
 
+function isTripDate(date) {
+    let input = document.getElementById("eventStartDate");
+    return input.min && input.max && date >= input.min && date <= input.max;
+}
+
+function eventsOnDay(date) {
+    let dayEvents = [];
+    for (let item of events) {
+        let end = item.end_date || item.start_date;
+        if (!item.start_date || date < item.start_date || date > end) continue;
+        // Midnight belongs to the next day, when this event is already over.
+        if (date === end && item.start_time && item.end_time === "00:00") continue;
+        dayEvents.push(item);
+    }
+    return dayEvents;
+}
+
+function eventButton(item) {
+    let button = document.createElement("button");
+    button.type = "button";
+    button.className = "event";
+    button.textContent = item.event_name || "Untitled event";
+    button.title = button.textContent;
+    button.addEventListener("click", function () { showEventDetails(item); });
+    return button;
+}
+
+function makeDayCell(day, today) {
+    let date = dateText(day);
+    let cell = document.createElement("td");
+    if (date === today) cell.className = "today-date";
+
+    let top = document.createElement("div");
+    top.className = "day-top";
+    let number = document.createElement("button");
+    number.type = "button";
+    number.id = "day-" + date;
+    number.className = "day-number";
+    number.textContent = day.getDate();
+    number.disabled = !selectedTrip;
+    number.setAttribute("aria-label", "View schedule for " + formatDate(date));
+    top.appendChild(number);
+    cell.appendChild(top);
+
+    cell.addEventListener("click", function (event) {
+        if (!selectedTrip) return;
+        if (event.target === cell || event.target === top || event.target === number) {
+            currentDate = day;
+            setDayView(true);
+            document.getElementById("backToMonth").focus();
+        }
+    });
+
+    if (isTripDate(date)) {
+        let plus = document.createElement("button");
+        plus.type = "button";
+        plus.className = "addButton";
+        plus.textContent = "+";
+        plus.setAttribute("aria-label", "Add event for " + formatDate(date));
+        plus.addEventListener("click", function () { addEvent(date); });
+        top.appendChild(plus);
+    }
+
+    let dayEvents = eventsOnDay(date);
+    for (let i = 0; i < dayEvents.length; i++) {
+        let button = eventButton(dayEvents[i]);
+        if (i >= 3) button.hidden = true;
+        cell.appendChild(button);
+    }
+    if (dayEvents.length > 3) {
+        let more = document.createElement("button");
+        more.type = "button";
+        more.className = "more-events";
+        more.textContent = "+" + (dayEvents.length - 3) + " more";
+        more.addEventListener("click", function () {
+            for (let button of cell.querySelectorAll(".event[hidden]")) {
+                button.hidden = false;
+            }
+            more.remove();
+        });
+        cell.appendChild(more);
+    }
+    return cell;
+}
+
 function showCalendar() {
+    if (!dayView.hidden) {
+        showDay();
+        return;
+    }
     let year = currentDate.getFullYear();
     let month = currentDate.getMonth();
     let firstDay = new Date(year, month, 1).getDay();
     let daysInMonth = new Date(year, month + 1, 0).getDate();
-    let today = new Date();
-    let todayString = dateText(today.getFullYear(), today.getMonth(), today.getDate());
+    let today = dateText(new Date());
     let body = document.getElementById("calendarBody");
 
-    document.getElementById("monthTitle").textContent = currentDate.toLocaleDateString("en-US", {
+    document.getElementById("calendarTitle").textContent = currentDate.toLocaleDateString("en-US", {
         month: "long", year: "numeric"
     });
     body.replaceChildren();
 
-    // Always show full Sunday-to-Saturday weeks.
-    let weekCount = Math.ceil((firstDay + daysInMonth) / 7);
-    for (let week = 0; week < weekCount; week++) {
+    // Start at the Sunday of the first week, then fill one week at a time.
+    let day = 1 - firstDay;
+    while (day <= daysInMonth) {
         let row = document.createElement("tr");
         for (let weekday = 0; weekday < 7; weekday++) {
-            let day = week * 7 + weekday - firstDay + 1;
-            let cell = document.createElement("td");
             if (day < 1 || day > daysInMonth) {
+                let cell = document.createElement("td");
                 cell.className = "outside-month";
+                row.appendChild(cell);
             } else {
-                let date = dateText(year, month, day);
-                if (date === todayString) cell.className = "today-date";
-
-                let top = document.createElement("div");
-                top.className = "day-top";
-                let number = document.createElement("span");
-                number.className = "day-number";
-                number.textContent = day;
-                top.appendChild(number);
-
-                // Users add events from individual days (no separate top Add Event button).
-                if (selectedTrip) {
-                    let plus = document.createElement("button");
-                    plus.type = "button";
-                    plus.className = "addButton";
-                    plus.textContent = "+";
-                    plus.setAttribute("aria-label", "Add event for " + formatDate(date));
-                    plus.addEventListener("click", function () { addEvent(date); });
-                    top.appendChild(plus);
-                }
-                cell.appendChild(top);
-
-                let dayEvents = events.filter(function (item) {
-                    let start = item.start_date;
-                    let end = item.end_date || start;
-                    return start && date >= start && date <= end;
-                });
-                for (let i = 0; i < dayEvents.length; i++) {
-                    let item = dayEvents[i];
-                    let button = document.createElement("button");
-                    button.type = "button";
-                    button.className = "event";
-                    button.textContent = item.event_name || "Untitled event";
-                    button.title = button.textContent;
-                    if (i >= 3) button.hidden = true;
-                    button.addEventListener("click", function () { showEventDetails(item); });
-                    cell.appendChild(button);
-                }
-                if (dayEvents.length > 3) {
-                    let more = document.createElement("button");
-                    more.type = "button";
-                    more.className = "more-events";
-                    more.textContent = "+" + (dayEvents.length - 3) + " more";
-                    more.addEventListener("click", function () {
-                        cell.querySelectorAll(".event[hidden]").forEach(function (button) {
-                            button.hidden = false;
-                        });
-                        more.remove();
-                    });
-                    cell.appendChild(more);
-                }
+                row.appendChild(makeDayCell(new Date(year, month, day), today));
             }
-            row.appendChild(cell);
+            day++;
         }
         body.appendChild(row);
     }
+}
+
+function setDayView(open) {
+    dayView.hidden = !open;
+    document.getElementById("monthView").hidden = open;
+    document.getElementById("backToMonth").hidden = !open;
+    document.getElementById("dayAdd").hidden = true;
+    let view = "month";
+    if (open) view = "day";
+    document.getElementById("viewLabel").textContent = view.toUpperCase() + " VIEW";
+    document.getElementById("previous").setAttribute("aria-label", "Previous " + view);
+    document.getElementById("next").setAttribute("aria-label", "Next " + view);
+    showCalendar();
+}
+
+function showDay() {
+    let date = dateText(currentDate);
+    let dayEvents = eventsOnDay(date);
+    let timeline = document.getElementById("dayEvents");
+    let untimed = document.getElementById("untimedEvents");
+    let scrollToStart = dayView.dataset.date !== date || timeline.childElementCount === 0;
+    let scrollMinute = 8 * 60;
+    document.getElementById("calendarTitle").textContent = currentDate.toLocaleDateString("en-US", {
+        weekday: "long", month: "long", day: "numeric", year: "numeric"
+    });
+    document.getElementById("dayAdd").hidden = !isTripDate(date);
+    document.getElementById("emptyDay").hidden = dayEvents.length > 0;
+    timeline.replaceChildren();
+    untimed.replaceChildren();
+
+    for (let item of dayEvents) {
+        let button = eventButton(item);
+        if (!item.start_time || !item.end_time) {
+            untimed.appendChild(button);
+            continue;
+        }
+
+        // Show only the part of an overnight event that falls on this date.
+        let start = 0;
+        let end = 24 * 60;
+        if (date === item.start_date) start = minutesFromTime(item.start_time);
+        if (date === (item.end_date || item.start_date)) end = minutesFromTime(item.end_time);
+
+        // Each minute is one row. Midnight starts at row 1.
+        button.style.gridRowStart = start + 1;
+        button.style.gridRowEnd = end + 1;
+        button.textContent += " · " + timeLabel(start) + " – " + timeLabel(end);
+        button.title = button.textContent;
+        if (timeline.childElementCount === 0) scrollMinute = Math.max(0, start - 30);
+        timeline.appendChild(button);
+    }
+    document.getElementById("untimedRow").hidden = untimed.childElementCount === 0;
+
+    if (scrollToStart) {
+        document.getElementById("dayScroll").scrollTop = timeline.offsetHeight * scrollMinute / 1440;
+    }
+    dayView.dataset.date = date;
+}
+
+for (let hour = 0; hour < 24; hour++) {
+    let label = document.createElement("div");
+    label.textContent = timeLabel(hour * 60);
+    document.getElementById("dayHours").appendChild(label);
 }
 
 // Submit the same event fields used by the existing Add Event form.
@@ -257,6 +392,8 @@ document.getElementById("eventForm").addEventListener("submit", function (event)
             eventTotalPrice: Number(document.getElementById("eventTotalPrice").value),
             eventStartDate: start,
             eventEndDate: end,
+            eventStartTime: document.getElementById("eventStartTime").value,
+            eventEndTime: document.getElementById("eventEndTime").value,
             eventLocation: document.getElementById("eventLocation").value.trim()
         })
     })
@@ -274,7 +411,7 @@ document.getElementById("eventForm").addEventListener("submit", function (event)
 
 document.getElementById("eventStartDate").addEventListener("change", function () {
     let endDate = document.getElementById("eventEndDate");
-    endDate.min = this.value;
+    endDate.min = this.value || this.min;
     if (endDate.value < this.value) endDate.value = this.value;
 });
 
@@ -296,13 +433,22 @@ window.addEventListener("keydown", function (event) {
     }
 });
 
-document.getElementById("previous").addEventListener("click", function () {
-    currentDate = new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1);
+function moveCalendar(amount) {
+    if (dayView.hidden) {
+        currentDate = new Date(currentDate.getFullYear(), currentDate.getMonth() + amount, 1);
+    } else {
+        currentDate.setDate(currentDate.getDate() + amount);
+    }
     showCalendar();
+}
+document.getElementById("previous").addEventListener("click", function () { moveCalendar(-1); });
+document.getElementById("next").addEventListener("click", function () { moveCalendar(1); });
+document.getElementById("backToMonth").addEventListener("click", function () {
+    setDayView(false);
+    document.getElementById("day-" + dateText(currentDate)).focus();
 });
-document.getElementById("next").addEventListener("click", function () {
-    currentDate = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1);
-    showCalendar();
+document.getElementById("dayAdd").addEventListener("click", function () {
+    addEvent(dateText(currentDate));
 });
 document.getElementById("today").addEventListener("click", function () {
     currentDate = new Date();
@@ -311,6 +457,7 @@ document.getElementById("today").addEventListener("click", function () {
 
 editButton.addEventListener("click", function (e) {
 	e.preventDefault();
+	document.getElementById("editEventMessage").textContent = "";
 	detailsModal.classList.add("editing");    
 });
 
@@ -348,6 +495,17 @@ saveChangesButton.addEventListener("click", function () {
 	let endDate = document.getElementById("editEndDate").value;
 	let eventLocation = document.getElementById("editEventLocation").value;
 	let price = document.getElementById("editPrice").value;
+	let feedback = document.getElementById("editEventMessage");
+
+	feedback.textContent = "";
+	if (!document.getElementById("editStartDate").reportValidity() ||
+	    !document.getElementById("editEndDate").reportValidity()) {
+		return;
+	}
+	if (endDate < startDate) {
+		feedback.textContent = "End date must be on or after the start date.";
+		return;
+	}
 
 	fetch("/editEvent", {
 		method: "POST",
@@ -359,6 +517,8 @@ saveChangesButton.addEventListener("click", function () {
 			eventCategory: eventCategory,
 			startDate: startDate,
 			endDate: endDate,
+			startTime: document.getElementById("editStartTime").value,
+			endTime: document.getElementById("editEndTime").value,
 			eventLocation: eventLocation,
 			price: price
 		}),
@@ -369,7 +529,7 @@ saveChangesButton.addEventListener("click", function () {
 		detailsModal.classList.remove("editing");
 		loadEvents();
 	}).catch(function (error) {
-		console.log(error);
+		feedback.textContent = error.message;
 	});
 });
 
@@ -380,5 +540,6 @@ if (!Number.isInteger(tripId) || tripId < 1) {
     document.getElementById("tripDetails").textContent = "No trip selected";
     showMessage("Open an itinerary from My Trips to select a trip.", "error");
 } else {
+    loadTripNavigation("itinerary");
     loadTrip();
 }

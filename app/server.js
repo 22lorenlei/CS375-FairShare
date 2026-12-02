@@ -726,6 +726,18 @@ app.post("/trips/:id/members", requireLogin, async (req, res) => {
     }
 });
 
+function eventTimeError(startDate, endDate, startTime, endTime) {
+    if (startTime === null && endTime === null) return "";
+    let clock = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+    if (typeof startTime !== "string" || typeof endTime !== "string" || !clock.test(startTime) || !clock.test(endTime)) {
+        return "Enter both a start and an end time, or leave both blank.";
+    }
+    if (startDate === endDate && endTime <= startTime) {
+        return "End time must be after start time on the same day.";
+    }
+    return "";
+}
+
 app.post("/addEvent", requireLogin, async (req, res) => {
     let userId = req.session.user.id;
 
@@ -740,7 +752,12 @@ app.post("/addEvent", requireLogin, async (req, res) => {
     let eventTotalPrice = req.body.eventTotalPrice;
     let eventStartDate = req.body.eventStartDate;
     let eventEndDate = req.body.eventEndDate;
+    let startTime = req.body.eventStartTime || null;
+    let endTime = req.body.eventEndTime || null;
     let eventLocation = req.body.eventLocation;
+
+    let timeError = eventTimeError(eventStartDate, eventEndDate, startTime, endTime);
+    if (timeError) return res.status(400).json({ error: timeError });
 
     console.log(tripId, eventName, eventCategory, eventTotalPrice, eventStartDate, eventEndDate, eventLocation);
 
@@ -749,15 +766,22 @@ app.post("/addEvent", requireLogin, async (req, res) => {
 	//
 
     let sql = `
-       INSERT INTO events(travel_groups_id, event_name, category, total_price, start_date, end_date, location)
-	VALUES($1, $2, $3, $4, $5, $6, $7)
+       INSERT INTO events(travel_groups_id, event_name, category, total_price, start_date, end_date, location, start_time, end_time)
+	SELECT id, $2::text, $3::text, $4::float, $5::date, $6::date, $7::text, $8::time, $9::time
+	FROM travel_groups
+	WHERE id = $1
+	  AND $5::date >= start_date
+	  AND $6::date BETWEEN $5::date AND end_date
 	`;
 
     let values = [tripId, eventName, eventCategory, eventTotalPrice,
-	    eventStartDate, eventEndDate, eventLocation];
+	    eventStartDate, eventEndDate, eventLocation, startTime, endTime];
 
     try {
-	await pool.query(sql, values);
+	let result = await pool.query(sql, values);
+	if (result.rowCount === 0) {
+		return res.status(400).json({ error: "Event dates must be within the trip dates." });
+	}
 	res.status(200).json({
 		message: "Event added successfully"
 	});
@@ -784,6 +808,8 @@ app.get("/loadEvents", requireLogin, async (req, res) => {
 			total_price,
 			TO_CHAR(start_date, 'YYYY-MM-DD') as start_date,
 			TO_CHAR(end_date, 'YYYY-MM-DD') as end_date,
+			TO_CHAR(start_time, 'HH24:MI') as start_time,
+			TO_CHAR(end_time, 'HH24:MI') as end_time,
 			location
 		   FROM events WHERE travel_groups_id=($1)`;
 	let values = [tripId];
@@ -841,8 +867,13 @@ app.post("/editEvent", requireLogin, async (req, res) => {
 	let eventCategory= req.body.eventCategory;
 	let startDate = req.body.startDate;
 	let endDate = req.body.endDate;
+	let startTime = req.body.startTime || null;
+	let endTime = req.body.endTime || null;
 	let eventLocation = req.body.eventLocation;
 	let price = req.body.price;
+
+	let timeError = eventTimeError(startDate, endDate, startTime, endTime);
+	if (timeError) return res.status(400).json({ error: timeError });
 
 	let sql = `
 		UPDATE events
@@ -852,8 +883,16 @@ app.post("/editEvent", requireLogin, async (req, res) => {
 		start_date=($3),
 		end_date=($4),
 		location=($5),
-		total_price=($6)
+		total_price=($6),
+		start_time=($9),
+		end_time=($10)
 		WHERE (id=($7) AND travel_groups_id=($8))
+		  AND EXISTS (
+			SELECT 1 FROM travel_groups
+			WHERE id = $8
+			  AND $3::date >= start_date
+			  AND $4::date BETWEEN $3::date AND end_date
+		  )
 	`;
 
 	let values = [
@@ -864,11 +903,16 @@ app.post("/editEvent", requireLogin, async (req, res) => {
 		eventLocation,
 		price,
 		eventId,
-		tripId
+		tripId,
+		startTime,
+		endTime
 	];
 
 	try {
-		await pool.query(sql, values);
+		let result = await pool.query(sql, values);
+		if (result.rowCount === 0) {
+			return res.status(400).json({ error: "Event dates must be within the trip dates." });
+		}
 		res.status(200).json({
 			message: "Event edited successfully"
 		});
@@ -1118,6 +1162,41 @@ app.get("/api/trips/:tripId", requireLogin, requireTripMember, (req, res) => {
         error: "Database error",
       });
     });
+});
+
+app.post("/api/trips/:tripId/flights", requireLogin, requireTripMember, async (req, res) => {
+  let tripId = req.params.tripId;
+  let { airline, price, outboundRoute, returnRoute } = req.body;
+
+  if (!airline || !outboundRoute || !Number.isFinite(price) || price < 0) {
+    return res.status(400).json({ error: "Flight details are missing or invalid." });
+  }
+
+  let outboundName = airline + " Outbound: " + outboundRoute;
+  let returnName = returnRoute ? airline + " Return: " + returnRoute : null;
+
+  // Save both legs together and charge the full fare only once.
+  let sql = `
+    INSERT INTO events (travel_groups_id, event_name, category, total_price, start_date, end_date, location)
+    SELECT id, $2::text, 'Flight', $3::float, start_date, start_date, $4::text
+    FROM travel_groups
+    WHERE id = $1 AND start_date <= end_date
+    UNION ALL
+    SELECT id, $5::text, 'Flight', 0, end_date, end_date, $6::text
+    FROM travel_groups
+    WHERE id = $1 AND start_date <= end_date AND $5::text IS NOT NULL
+  `;
+
+  try {
+    let result = await pool.query(sql, [tripId, outboundName, price, outboundRoute, returnName, returnRoute]);
+    if (result.rowCount === 0) {
+      return res.status(400).json({ error: "Set the trip dates before adding a flight." });
+    }
+    res.json({ message: "Event added successfully" });
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({ error: "Could not add flight." });
+  }
 });
 
 app.get("/api/trips/:tripId/flights", requireLogin, requireTripMember, (req, res) => {
