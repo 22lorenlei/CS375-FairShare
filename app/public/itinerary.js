@@ -534,7 +534,6 @@ saveChangesButton.addEventListener("click", function () {
 });
 
 loadNavbar();
-loadTripNavigation("itinerary");
 showCalendar();
 if (!Number.isInteger(tripId) || tripId < 1) {
     document.getElementById("tripDetails").textContent = "No trip selected";
