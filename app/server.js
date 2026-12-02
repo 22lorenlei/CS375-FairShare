@@ -54,22 +54,22 @@ function requireLogin(req, res, next) {
 }
 
 app.get("/", (req, res) => {
-    res.redirect(req.session.user ? "/trips.html" : "/login.html");
+    res.redirect(req.session.user ? "/dashboard.html" : "/login.html");
 });
 
-app.get(["/trips.html", "/trip-details.html", "/receipts.html", "/settings.html"], (req, res, next) => {
+app.get(["/dashboard.html", "/trips.html", "/trip-details.html", "/receipts.html", "/settings.html"], (req, res, next) => {
     res.set("Cache-Control", "no-store");
     if (!req.session.user) return res.redirect("/login.html");
     next();
 });
 
 app.get("/login.html", (req, res, next) => {
-    if (req.session.user) return res.redirect("/trips.html");
+    if (req.session.user) return res.redirect("/dashboard.html");
     next();
 });
 
 app.get("/register.html", (req, res, next) => {
-    if (req.session.user) return res.redirect("/trips.html");
+    if (req.session.user) return res.redirect("/dashboard.html");
     next();
 });
 
@@ -85,6 +85,140 @@ app.post("/logout", (req, res) => {
 
 app.get("/auth/me", requireLogin, (req, res) => {
     res.json(req.session.user);
+});
+
+// Dashboard data only includes trips the signed-in user belongs to.
+app.get("/api/dashboard", requireLogin, (req, res) => {
+  let userId = req.session.user.id;
+  let tripQuery = `
+        SELECT t.id, t.name, t.destination,
+            TO_CHAR(t.start_date, 'YYYY-MM-DD') AS start_date,
+            TO_CHAR(t.end_date, 'YYYY-MM-DD') AS end_date,
+            ROUND(t.starting_budget * 100) AS budget_cents,
+            (SELECT COUNT(*)::integer FROM group_members WHERE group_id=t.id) AS member_count,
+            (SELECT COALESCE(SUM(ROUND(amount * 100)), 0)
+             FROM expenses WHERE group_id=t.id) +
+            (SELECT COALESCE(SUM(ROUND(total_price::numeric * 100)), 0)
+             FROM events WHERE travel_groups_id=t.id
+                AND LOWER(category) IN ('flight', 'hotel', 'excursion', 'activity', 'activities'))
+                AS cost_cents
+        FROM travel_groups t
+        JOIN group_members gm ON gm.group_id=t.id
+        WHERE gm.user_id=$1
+        ORDER BY t.start_date NULLS LAST, t.id
+    `;
+  let receiptQuery = `
+        SELECT r.group_id, t.name AS trip_name, r.paid_by, r.breakdown,
+            u.username AS payer
+        FROM receipts r
+        JOIN travel_groups t ON t.id=r.group_id
+        JOIN users u ON u.id=r.paid_by
+        JOIN group_members gm ON gm.group_id=r.group_id AND gm.user_id=$1
+        ORDER BY r.id
+    `;
+  let memberQuery = `
+        SELECT DISTINCT u.id, u.username
+        FROM users u
+        JOIN group_members gm ON gm.user_id=u.id
+        WHERE gm.group_id IN (SELECT group_id FROM group_members WHERE user_id=$1)
+    `;
+
+  Promise.all([
+    pool.query(tripQuery, [userId]),
+    pool.query(receiptQuery, [userId]),
+    pool.query(memberQuery, [userId]),
+  ])
+    .then((results) => {
+      let trips = results[0].rows;
+      let receipts = results[1].rows;
+      let members = results[2].rows;
+      let balances = [];
+
+      for (let i = 0; i < trips.length; i++) {
+        trips[i].budget_cents = Number(trips[i].budget_cents);
+        trips[i].cost_cents = Number(trips[i].cost_cents);
+      }
+
+      for (let i = 0; i < receipts.length; i++) {
+        let receipt = receipts[i];
+        let shares = receipt.breakdown.shares || [];
+        for (let j = 0; j < shares.length; j++) {
+          let share = shares[j];
+          let personId;
+          let amount;
+          // If you paid, other people's shares are owed to you.
+          // If someone else paid, your share is what you owe them.
+          if (receipt.paid_by === userId && share.userId !== userId) {
+            personId = share.userId;
+            amount = share.totalCents;
+          } else if (receipt.paid_by !== userId && share.userId === userId) {
+            personId = receipt.paid_by;
+            amount = -share.totalCents;
+          } else {
+            continue;
+          }
+
+          let balance;
+          for (let k = 0; k < balances.length; k++) {
+            if (balances[k].user_id === personId) {
+              balance = balances[k];
+            }
+          }
+          if (!balance) {
+            let username = "Trip member";
+            if (personId === receipt.paid_by) {
+              username = receipt.payer;
+            }
+            for (let k = 0; k < members.length; k++) {
+              if (members[k].id === personId) {
+                username = members[k].username;
+              }
+            }
+            balance = {
+              user_id: personId,
+              username: username,
+              amount_cents: 0,
+              trips: [],
+            };
+            balances.push(balance);
+          }
+          balance.amount_cents += amount;
+          let listed = false;
+          for (let k = 0; k < balance.trips.length; k++) {
+            if (balance.trips[k].id === receipt.group_id) {
+              listed = true;
+            }
+          }
+          if (!listed) {
+            balance.trips.push({
+              id: receipt.group_id,
+              name: receipt.trip_name,
+            });
+          }
+        }
+      }
+
+      let youOwe = 0;
+      let owedToYou = 0;
+      for (let i = 0; i < balances.length; i++) {
+        if (balances[i].amount_cents < 0) {
+          youOwe -= balances[i].amount_cents;
+        } else {
+          owedToYou += balances[i].amount_cents;
+        }
+      }
+      res.json({
+        username: req.session.user.username,
+        trips: trips,
+        balances: balances,
+        you_owe_cents: youOwe,
+        owed_to_you_cents: owedToYou,
+      });
+    })
+    .catch((error) => {
+      console.log(error);
+      res.status(500).json({ error: "Could not load dashboard" });
+    });
 });
 
 app.post("/login", (req, res) => {

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FairShare - Dashboard</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="dashboard.css" />
+  </head>
+  <body class="dashboard-page">
+    <div id="navbar"></div>
+    <main class="container">
+      <div class="page-heading">
+        <div>
+          <p class="dashboard-eyebrow">YOUR TRAVEL AT A GLANCE</p>
+          <h1 id="welcome">Dashboard</h1>
+          <p>Your trips, shared costs, and who owes what.</p>
+        </div>
+        <a class="dark-button dashboard-button" href="trips.html"
+          >Manage trips</a
+        >
+      </div>
+      <p id="dashboard-message" role="status">Loading your dashboard…</p>
+      <button id="retry-dashboard" class="dark-button" type="button" hidden>
+        Try again
+      </button>
+      <div id="dashboard-content" hidden>
+        <section class="dashboard-stats" aria-label="Your totals">
+          <div class="dashboard-stat">
+            <h2>All trips</h2>
+            <p id="trip-count">0</p>
+            <span>Trips you belong to</span>
+          </div>
+          <div class="dashboard-stat">
+            <h2>Active &amp; upcoming</h2>
+            <p id="active-count">0</p>
+            <span>More travel ahead</span>
+          </div>
+          <div class="dashboard-stat">
+            <h2>You owe</h2>
+            <p id="you-owe">$0.00</p>
+            <span>Net receipt balances</span>
+          </div>
+          <div class="dashboard-stat">
+            <h2>Owed to you</h2>
+            <p id="owed-to-you">$0.00</p>
+            <span>Net receipt balances</span>
+          </div>
+        </section>
+        <section class="dashboard-section" aria-labelledby="balances-title">
+          <div class="dashboard-section-heading">
+            <h2 id="balances-title">Who owes what</h2>
+            <span>Across all your trips</span>
+          </div>
+          <p class="dashboard-note">
+            Based on itemized receipt splits, with amounts between you and each
+            person offset across trips. Repayments are not tracked. Expenses
+            without receipt splits are not included.
+          </p>
+          <div class="dashboard-balances">
+            <div class="dashboard-panel">
+              <h3>You owe</h3>
+              <div id="owe-list"></div>
+            </div>
+            <div class="dashboard-panel">
+              <h3>People owe you</h3>
+              <div id="owed-list"></div>
+            </div>
+          </div>
+        </section>
+        <section class="dashboard-section" aria-labelledby="trips-title">
+          <div class="dashboard-section-heading">
+            <h2 id="trips-title">Your trips</h2>
+            <a href="trips.html">View My Trips</a>
+          </div>
+          <div id="dashboard-trips" class="dashboard-trips"></div>
+        </section>
+      </div>
+    </main>
+    <script src="dashboard.js"></script>
+  </body>
+</html>

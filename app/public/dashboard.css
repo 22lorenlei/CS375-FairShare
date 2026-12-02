@@ -1,0 +1,219 @@
+.dashboard-page .page-heading {
+  align-items: center;
+}
+.dashboard-eyebrow {
+  font-size: 0.75rem;
+  font-weight: bold;
+  letter-spacing: 0.12em;
+  color: #666;
+  margin: 0 0 12px;
+}
+.dashboard-button {
+  display: inline-block;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.dashboard-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+.dashboard-stat,
+.dashboard-panel,
+.dashboard-trip {
+  background: white;
+  border: 1px solid #ddd;
+  border-radius: 12px;
+  padding: 22px;
+}
+.dashboard-stat h2 {
+  font-size: 0.875rem;
+  font-weight: normal;
+  color: #555;
+  margin: 0;
+}
+.dashboard-stat p {
+  font-size: 2rem;
+  font-weight: bold;
+  margin: 14px 0 8px;
+  overflow-wrap: anywhere;
+}
+.dashboard-stat span {
+  font-size: 0.875rem;
+  color: #666;
+}
+.dashboard-section {
+  margin-top: 36px;
+}
+.dashboard-section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.dashboard-section-heading h2 {
+  font-size: 1.25rem;
+  margin: 0;
+}
+.dashboard-section-heading span,
+.dashboard-section-heading a,
+.dashboard-note {
+  font-size: 0.875rem;
+  color: #555;
+}
+.dashboard-note {
+  line-height: 1.6;
+  max-width: 850px;
+  margin: 12px 0 18px;
+}
+.dashboard-balances,
+.dashboard-trips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.dashboard-trips {
+  margin-top: 18px;
+}
+.dashboard-panel h3 {
+  font-size: 1rem;
+  margin: 0 0 8px;
+}
+.dashboard-balance-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 16px 0;
+  border-bottom: 1px solid #eee;
+}
+.dashboard-balance-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.dashboard-balance-row strong {
+  overflow-wrap: anywhere;
+}
+.dashboard-receipt-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 8px;
+}
+.dashboard-receipt-links a {
+  font-size: 0.875rem;
+  color: #555;
+}
+.dashboard-trip-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.dashboard-trip h3 {
+  font-size: 1.125rem;
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+.dashboard-trip p {
+  font-size: 0.875rem;
+  color: #555;
+  line-height: 1.5;
+  margin: 6px 0;
+}
+.dashboard-status {
+  display: inline-block;
+  flex-shrink: 0;
+  background: #f2f2f2;
+  color: #444;
+  font-size: 0.8125rem;
+  padding: 6px 10px;
+  border-radius: 20px;
+}
+.dashboard-status.current {
+  background: #e8f3ec;
+  color: #24633d;
+}
+.dashboard-trip-money {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 20px 0 12px;
+}
+.dashboard-trip-money dt {
+  font-size: 0.875rem;
+  color: #666;
+  margin-bottom: 8px;
+}
+.dashboard-trip-money dd {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: bold;
+  overflow-wrap: anywhere;
+}
+.dashboard-trip progress {
+  width: 100%;
+  height: 8px;
+  accent-color: #444;
+}
+.dashboard-trip .over-budget {
+  color: #b23830;
+}
+.dashboard-trip-actions {
+  display: flex;
+  gap: 16px;
+  margin-top: 18px;
+}
+.dashboard-trip-actions a {
+  font-size: 0.875rem;
+  color: #333;
+  font-weight: bold;
+}
+.dashboard-empty {
+  color: #666;
+  line-height: 1.6;
+  font-size: 0.9375rem;
+  margin: 18px 0 0;
+}
+.dashboard-page a:focus-visible,
+.dashboard-page button:focus-visible {
+  outline: 2px solid #333;
+  outline-offset: 4px;
+}
+@media (max-width: 800px) {
+  .dashboard-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dashboard-page .navbar {
+    height: auto;
+    min-height: 65px;
+    gap: 14px;
+    padding-top: 14px;
+    padding-bottom: 14px;
+    flex-wrap: wrap;
+  }
+  .dashboard-page .nav-left {
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 600px) {
+  .dashboard-balances,
+  .dashboard-trips {
+    grid-template-columns: 1fr;
+  }
+  .dashboard-page .page-heading {
+    align-items: flex-start;
+  }
+  .dashboard-stat,
+  .dashboard-panel,
+  .dashboard-trip {
+    padding: 18px;
+  }
+  .dashboard-section-heading {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .dashboard-stat p {
+    font-size: 1.625rem;
+  }
+}

@@ -19,7 +19,7 @@ form.addEventListener("submit", (event) => {
         }).then((body) => {
         document.getElementById("message").textContent = body.message;
         if (body.loggedIn) {
-            window.location.href = "/trips.html";
+            window.location.href = "/dashboard.html";
         }
     }).catch((error) => {
         console.log(error);

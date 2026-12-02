@@ -338,11 +338,16 @@ form.standard-form {
 /* Responsive */
 @media (max-width: 650px) {
     .navbar {
-        padding: 0 15px;
+        height: auto;
+        min-height: 65px;
+        padding: 14px 15px;
+        flex-wrap: wrap;
+        gap: 14px;
     }
 
     .nav-left {
         gap: 18px;
+        flex-wrap: wrap;
     }
 
     .brand {
