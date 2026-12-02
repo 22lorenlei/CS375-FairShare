@@ -41,17 +41,21 @@
     <section class="calendar-panel" aria-label="Trip calendar">
         <div class="calendar-toolbar">
             <div>
-                <p class="calendar-label">MONTH VIEW</p>
-                <h2 id="monthTitle" aria-live="polite"></h2>
+                <p id="viewLabel" class="calendar-label">MONTH VIEW</p>
+                <div class="day-heading">
+                    <h2 id="calendarTitle" aria-live="polite"></h2>
+                    <button type="button" id="dayAdd" class="addButton" aria-label="Add event for this day" hidden>+</button>
+                </div>
             </div>
             <div class="calendar-controls">
+                <button type="button" id="backToMonth" class="view-button calendar-today" hidden>Back to month</button>
                 <button type="button" id="previous" class="calendar-arrow" aria-label="Previous month">&#8249;</button>
                 <button type="button" id="today" class="view-button calendar-today">Today</button>
                 <button type="button" id="next" class="calendar-arrow" aria-label="Next month">&#8250;</button>
             </div>
         </div>
 
-        <div class="calendar-scroll">
+        <div id="monthView" class="calendar-scroll">
             <table id="calendar" aria-label="Monthly itinerary calendar">
                 <thead>
                     <tr>
@@ -62,8 +66,21 @@
                 </thead>
                 <tbody id="calendarBody"></tbody>
             </table>
+            <p class="calendar-hint">Click a date to see its schedule. Use <strong>+</strong> to add an event.</p>
         </div>
-        <p class="calendar-hint">Use the <strong>+</strong> button on a day to add an event. Select an event to see its details.</p>
+        <div id="dayView" hidden>
+            <div id="untimedRow" class="untimed-row" hidden>
+                <span>No time set</span>
+                <div id="untimedEvents"></div>
+            </div>
+            <p id="emptyDay" class="calendar-hint" hidden>No events planned for this day.</p>
+            <div id="dayScroll" class="day-scroll" role="region" aria-label="Hourly schedule" tabindex="0">
+                <div class="day-grid">
+                    <div id="dayHours" aria-hidden="true"></div>
+                    <div id="dayEvents"></div>
+                </div>
+            </div>
+        </div>
     </section>
 </main>
 
@@ -94,6 +111,17 @@
                 <div>
                     <label for="eventEndDate">End Date</label>
                     <input id="eventEndDate" type="date" required>
+                </div>
+            </div>
+
+            <div class="itinerary-form-dates">
+                <div>
+                    <label for="eventStartTime">Start time (optional)</label>
+                    <input id="eventStartTime" type="time">
+                </div>
+                <div>
+                    <label for="eventEndTime">End time (optional)</label>
+                    <input id="eventEndTime" type="time">
                 </div>
             </div>
 
@@ -130,6 +158,7 @@
 		<dl class="event-details">
 		    <div><dt>Category</dt><dd id="detailCategory"></dd></div>
 		    <div><dt>Dates</dt><dd id="detailDates"></dd></div>
+		    <div><dt>Time</dt><dd id="detailTime"></dd></div>
 		    <div><dt>Location</dt><dd id="detailLocation"></dd></div>
 		    <div><dt>Total price</dt><dd id="detailPrice"></dd></div>
 		</dl>
@@ -149,6 +178,17 @@
 
 			<label for="editEndDate"> Edit End Date </label>
 			<input id="editEndDate" type="date" required>
+		</div>
+
+		<div class="itinerary-form-dates">
+			<div>
+				<label for="editStartTime">Start time (optional)</label>
+				<input id="editStartTime" type="time">
+			</div>
+			<div>
+				<label for="editEndTime">End time (optional)</label>
+				<input id="editEndTime" type="time">
+			</div>
 		</div>
 
 		<label for="editEventLocation"> Edit Event Location </label>
