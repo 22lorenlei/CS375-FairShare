@@ -41,6 +41,8 @@ CREATE TABLE events (
 	total_price FLOAT,
 	start_date DATE,
 	end_date DATE,
+	start_time TIME,
+	end_time TIME,
 	location VARCHAR(100)
 );
 
