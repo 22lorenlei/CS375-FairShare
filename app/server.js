@@ -170,7 +170,6 @@ app.post("/register", (req, res) => {
 
 
 app.post("/account/username", requireLogin, (req, res) => {
-  console.log(req.body);
   let userId = req.session.user.id;
   const username = req.body?.username;
 
@@ -260,7 +259,6 @@ app.post("/account/addFriends", requireLogin, async (req, res) => {
 
 		// maybe add a check if you are friending yoruself
 	let friendInput = req.body?.friendInput;
-	console.log(friendInput);
 	if (friendInput === undefined || friendInput.length === 0) {
 		return res.status(400).json({
 			message: "Invalid input"
@@ -382,7 +380,6 @@ app.get("/account/getFriends", requireLogin, async (req, res) => {
 });
 
 app.get("/account/getFriendRequests", requireLogin, async (req, res) => {
-	console.log("Here getFriendRequests");
 	let userId = req.session.user.id;
 
 	let getFriendsSql = `SELECT sender FROM friends WHERE (recipient=($1) AND status='pending')`;
@@ -857,8 +854,6 @@ app.post("/editEvent", requireLogin, async (req, res) => {
 		WHERE (id=($7) AND travel_groups_id=($8))
 	`;
 
-	console.log(tripId, eventId, eventName, startDate, endDate, eventLocation, price);
-
 	let values = [
 		eventName,
 		eventCategory,
@@ -901,11 +896,9 @@ app.post("/populateMembers", requireLogin, async (req, res) => {
 	`;
 
 	let values = [tripId];
-	console.log(values);
 
 	try {
 		let result = await pool.query(sql, values);
-		console.log(result.rows);
 		res.status(200).json({
 			message: "Members retrieved successfully",
 			contents: result.rows

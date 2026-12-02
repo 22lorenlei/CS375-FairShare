@@ -71,5 +71,6 @@ function populateMembersTable() {
 }
 
 loadNavbar();
+loadTripNavigation("members");
 populateMembersTable();
 

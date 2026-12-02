@@ -25,6 +25,12 @@ function loadTripNavigation(activePage) {
       document.getElementById("expenses-link").href =
         "/trip-details.html?tripId=" + encodeURIComponent(tripId);
 
+      document.getElementById("members-link").href = 
+        "/members.html?tripId=" + encodeURIComponent(tripId);
+
+      document.getElementById("itinerary-link").href =
+	"/itinerary.html?tripId=" + encodeURIComponent(tripId);
+
       if (activePage == "expenses") {
         document.getElementById("expenses-link").classList.add("active-trip-link");
         document.getElementById("expenses-link").setAttribute("aria-current", "page");
@@ -41,6 +47,19 @@ function loadTripNavigation(activePage) {
           .getElementById("travel-link")
           .classList.add("active-trip-link");
       }
+
+      if (activePage == "members") {
+        document
+	  .getElementById("members-link")
+	  .classList.add("active-trip-link");
+      }
+
+      if (activePage == "itinerary") {
+	document
+	   .getElementById("itinerary-link")
+	   .classList.add("active-trip-link");
+      }
+
 
       return fetch("/api/trips/" + tripId);
     })

@@ -267,7 +267,9 @@ mailButton.addEventListener("click", (event) => {
 				acceptButton.textContent = "Accept";
 				declineButton.textContent = "Decline";
 				acceptButton.classList.add("accept-friend-button");
+				acceptButton.classList.add("dark-button");
 				declineButton.classList.add("decline-friend-button");
+				declineButton.classList.add("dark-button");
 				acceptButton.dataset.id = content["id"];
 				declineButton.dataset.id = content["id"];
 				acceptTd.append(acceptButton);
