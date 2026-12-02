@@ -57,7 +57,7 @@ app.get("/", (req, res) => {
     res.redirect(req.session.user ? "/trips.html" : "/login.html");
 });
 
-app.get(["/trips.html", "/trip-details.html", "/receipts.html"], (req, res, next) => {
+app.get(["/trips.html", "/trip-details.html", "/receipts.html", "/settings.html"], (req, res, next) => {
     res.set("Cache-Control", "no-store");
     if (!req.session.user) return res.redirect("/login.html");
     next();
@@ -151,7 +151,6 @@ app.post("/register", (req, res) => {
             });
         }).catch((error) => {
             console.log(error);
-	    console.log(username, email, password);
             if (error.detail?.includes('email')) {
             return res.status(400).json({
                 message: "Account with this email already exists!"
@@ -171,6 +170,310 @@ app.post("/register", (req, res) => {
     });
 });
 
+
+app.post("/account/username", requireLogin, (req, res) => {
+  let userId = req.session.user.id;
+  const username = req.body?.username;
+
+  if (typeof username !== "string" || username.length < 3 || username.length > 50 || username.includes(" ")){
+        return res.status(400).json({
+            message: "Invalid Input"
+        });
+  };
+
+  pool.query(
+        `UPDATE users
+        SET USERNAME = $1
+        WHERE id = $2
+        RETURNING id, username`,
+        [username, userId]
+        ).then((result) => {
+          req.session.user.username = result.rows[0].username;
+          return res.status(200).json({
+              message: "Changes Saved!"
+            });
+        }).catch((error) => {
+            console.log(error);
+            if (error.detail?.includes('username')) {
+                return res.status(400).json({
+                message: "Account with this username already exists!"
+                })
+            }
+            else {
+                return res.status(400).json({
+                message: "Database side error!"
+            })};
+
+        });
+});
+
+app.post("/account/password", requireLogin, (req, res) => {
+  let userId = req.session.user.id;
+
+  const newPassword = req.body?.newPassword;
+  const currentPassword = req.body?.currentPassword;
+
+  if (typeof currentPassword !== "string" || currentPassword.length < 8 || currentPassword.length > 64 || typeof newPassword !== "string" || newPassword.length < 8 || newPassword.length > 64) {
+    return res.status(400).json({
+            message: "Invalid Input"
+        });
+  };
+
+  pool.query(
+    `SELECT password
+    FROM users
+    WHERE id = $1`,[userId]
+  ).then((result) => {
+
+    const currentPasswordHash = result.rows[0].password;
+
+
+    // Compars new passwords hash with current stored passwords hash
+    return argon2.verify(currentPasswordHash, currentPassword).then((isMatch) => {
+      if (!isMatch) {
+        return res.status(400).json({
+          message: "Current password is incorrect!"
+        });
+      };
+      return argon2.hash(newPassword).then((newHashedPassword) => {
+        return pool.query(
+          `UPDATE users
+          SET password = $1
+          WHERE id = $2`,
+          [newHashedPassword, userId]
+        ).then(() => {
+          return res.status(200).json({
+            message: "Password Updated!"
+          });
+        });
+      });
+    });
+  }).catch((error)=>{
+      console.log(error);
+      return res.status(500).json({
+        message: "Database side error!"
+      });
+    });
+});
+
+app.post("/account/addFriends", requireLogin, async (req, res) => {
+	let userId = req.session.user.id;
+
+		// maybe add a check if you are friending yoruself
+	let friendInput = req.body?.friendInput;
+	if (friendInput === undefined || friendInput.length === 0) {
+		return res.status(400).json({
+			message: "Invalid input"
+		});
+	}
+	let selectSql = `SELECT id FROM users WHERE email=($1)`;
+	let selectValues = [friendInput];
+
+	let friendId;
+	try {
+		let result = await pool.query(selectSql, selectValues);
+		if (result.rowCount === 0) {
+			return res.status(400).json({
+				message: "Email doesn't exist"
+			});
+		}
+		friendId = result.rows[0]["id"];
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+
+	let checkFriendsSql = `
+		SELECT status
+		FROM friends
+		WHERE (user1=($1) AND user2=($2))`;
+	let checkFriendsValue = [userId, friendId].sort();
+	try {
+		let result = await pool.query(checkFriendsSql, checkFriendsValue);
+		if (result.rowCount !== 0) {
+			console.log(result);
+			let friendStatus = result.rows[0]["status"];
+			if (friendStatus === "accepted") {
+				return res.status(400).json({
+					message: "You are already friends"
+				});
+			} else {
+				return res.status(400).json({
+					message: "Friendship status is currently: " + friendStatus
+				});
+			}
+		}
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+
+	let insertSql = `
+		INSERT INTO friends(user1, user2, status, sender, recipient)
+		VALUES($1, $2, 'pending', $3, $4)`;
+	let insertValues = [userId, friendId].sort();
+	insertValues.push(userId, friendId);
+
+	try {
+		await pool.query(insertSql, insertValues);
+		return res.status(200).json({
+			message: "Friend Request Sent"
+		});
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+});
+
+app.get("/account/getFriends", requireLogin, async (req, res) => {
+	console.log("HERE getFriends");
+	let userId = req.session.user.id;
+
+	let getFriendsSql = `
+	SELECT CASE WHEN user1=($1) THEN user2 ELSE user1 END AS id
+	FROM friends WHERE ((user1=($1) OR user2=($1)) AND status='accepted')
+	`;
+	let getFriendsValues = [userId];
+
+	let friends = [];
+	try {
+		let result = await pool.query(getFriendsSql, getFriendsValues);
+		if (result.rowCount === 0) {
+			return res.status(200).json({
+				message: "Success",
+				contents: result.rows
+			});
+		}
+		let contents = result.rows;
+		for (let [key, value] of Object.entries(contents)) {
+			friends.push(value["id"]);
+		}
+
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+
+	let getFriendsInfoSql = `SELECT id, username, email FROM users WHERE id=ANY($1)`;
+	let getFriendsInfoValues = [friends];
+
+	try {
+		let result = await pool.query(getFriendsInfoSql, getFriendsInfoValues);
+		console.log(result.rows);
+		return res.status(200).json({
+			message: "Success",
+			contents: result.rows
+		});
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+
+});
+
+app.get("/account/getFriendRequests", requireLogin, async (req, res) => {
+	let userId = req.session.user.id;
+
+	let getFriendsSql = `SELECT sender FROM friends WHERE (recipient=($1) AND status='pending')`;
+	let getFriendsValues = [userId];
+
+	let friends = [];
+	try {
+		let result = await pool.query(getFriendsSql, getFriendsValues);
+		console.log(result);
+		console.log(result.rows);
+		if (result.rowCount === 0) {
+			return res.status(200).json({
+				message: "Success",
+				contents: result.rows
+			});
+		}
+		let contents = result.rows;
+		for (let [key, value] of Object.entries(contents)) {
+			friends.push(value["sender"]);
+		}
+
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+	console.log(friends);
+
+	let getFriendsInfoSql = `SELECT id, username, email FROM users WHERE id=ANY($1)`;
+	let getFriendsInfoValues = [friends];
+
+	try {
+		let result = await pool.query(getFriendsInfoSql, getFriendsInfoValues);
+		console.log(result);
+		return res.status(200).json({
+			message: "Success",
+			contents: result.rows
+		});
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+});
+
+app.post("/account/acceptFriendRequest", requireLogin, async (req, res) => {
+	let userId = req.session.user.id;
+	let friendId = req.body.id;
+	console.log(userId, friendId);
+
+	let acceptFriendSql = `
+	UPDATE friends SET status='accepted'
+	WHERE user1=($1) AND user2=($2)`;
+	let acceptFriendValues = [userId, friendId].sort();
+
+	try {
+		await pool.query(acceptFriendSql, acceptFriendValues);
+		return res.status(200).json({
+			message: "Success"
+		});
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+});
+
+app.post("/account/declineFriendRequest", requireLogin, async (req, res) => {
+	let userId = req.session.user.id;
+	let friendId = req.body.id;
+
+	let deleteFriendSql = `
+	DELETE FROM friends
+	WHERE (user1=($1) AND user2=($2) and status='pending')`;
+	let deleteFriendValues = [userId, friendId].sort();
+	console.log(deleteFriendValues);
+
+	try {
+		await pool.query(deleteFriendSql, deleteFriendValues);
+		return res.status(200).json({
+			message: "Success"
+		});
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+});
 
 // Create a new trip
 app.post("/trips", requireLogin, async (req, res) => {
@@ -542,8 +845,8 @@ app.post("/editEvent", requireLogin, async (req, res) => {
 	let price = req.body.price;
 
 	let sql = `
-		UPDATE events 
-		SET 
+		UPDATE events
+		SET
 		event_name=($1),
 		category=($2),
 		start_date=($3),
@@ -552,8 +855,6 @@ app.post("/editEvent", requireLogin, async (req, res) => {
 		total_price=($6)
 		WHERE (id=($7) AND travel_groups_id=($8))
 	`;
-
-	console.log(tripId, eventId, eventName, startDate, endDate, eventLocation, price);
 
 	let values = [
 		eventName,
@@ -597,11 +898,9 @@ app.post("/populateMembers", requireLogin, async (req, res) => {
 	`;
 
 	let values = [tripId];
-	console.log(values);
 
 	try {
 		let result = await pool.query(sql, values);
-		console.log(result.rows);
 		res.status(200).json({
 			message: "Members retrieved successfully",
 			contents: result.rows
