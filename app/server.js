@@ -7,6 +7,7 @@ const argon2 = require("argon2");
 const session = require("express-session");
 const pgSession = require("connect-pg-simple")(session);
 const crypto = require("crypto");
+const { calculate: calculateReceipt } = require("./public/receipt-math");
 
 const app = express();
 
@@ -16,6 +17,7 @@ const hostname = "localhost";
 const env = require("../env.json");
 const pool = new pg.Pool(env);
 
+app.use("/trips/:tripId/receipts", express.json({ limit: "8mb" }));
 app.use(express.json());
 // Remember the logged-in user on the server.
 
@@ -55,7 +57,7 @@ app.get("/", (req, res) => {
     res.redirect(req.session.user ? "/trips.html" : "/login.html");
 });
 
-app.get(["/trips.html", "/trip-details.html", "/settings.html"], (req, res, next) => {
+app.get(["/trips.html", "/trip-details.html", "/receipts.html", "/settings.html"], (req, res, next) => {
     res.set("Cache-Control", "no-store");
     if (!req.session.user) return res.redirect("/login.html");
     next();
@@ -170,7 +172,6 @@ app.post("/register", (req, res) => {
 
 
 app.post("/account/username", requireLogin, (req, res) => {
-  console.log(req.body);
   let userId = req.session.user.id;
   const username = req.body?.username;
 
@@ -208,7 +209,7 @@ app.post("/account/username", requireLogin, (req, res) => {
 
 app.post("/account/password", requireLogin, (req, res) => {
   let userId = req.session.user.id;
-  
+
   const newPassword = req.body?.newPassword;
   const currentPassword = req.body?.currentPassword;
 
@@ -219,13 +220,13 @@ app.post("/account/password", requireLogin, (req, res) => {
   };
 
   pool.query(
-    `SELECT password 
+    `SELECT password
     FROM users
     WHERE id = $1`,[userId]
   ).then((result) => {
-    
+
     const currentPasswordHash = result.rows[0].password;
-    
+
 
     // Compars new passwords hash with current stored passwords hash
     return argon2.verify(currentPasswordHash, currentPassword).then((isMatch) => {
@@ -255,6 +256,224 @@ app.post("/account/password", requireLogin, (req, res) => {
     });
 });
 
+app.post("/account/addFriends", requireLogin, async (req, res) => {
+	let userId = req.session.user.id;
+
+		// maybe add a check if you are friending yoruself
+	let friendInput = req.body?.friendInput;
+	if (friendInput === undefined || friendInput.length === 0) {
+		return res.status(400).json({
+			message: "Invalid input"
+		});
+	}
+	let selectSql = `SELECT id FROM users WHERE email=($1)`;
+	let selectValues = [friendInput];
+
+	let friendId;
+	try {
+		let result = await pool.query(selectSql, selectValues);
+		if (result.rowCount === 0) {
+			return res.status(400).json({
+				message: "Email doesn't exist"
+			});
+		}
+		friendId = result.rows[0]["id"];
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+
+	let checkFriendsSql = `
+		SELECT status
+		FROM friends
+		WHERE (user1=($1) AND user2=($2))`;
+	let checkFriendsValue = [userId, friendId].sort();
+	try {
+		let result = await pool.query(checkFriendsSql, checkFriendsValue);
+		if (result.rowCount !== 0) {
+			console.log(result);
+			let friendStatus = result.rows[0]["status"];
+			if (friendStatus === "accepted") {
+				return res.status(400).json({
+					message: "You are already friends"
+				});
+			} else {
+				return res.status(400).json({
+					message: "Friendship status is currently: " + friendStatus
+				});
+			}
+		}
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+
+	let insertSql = `
+		INSERT INTO friends(user1, user2, status, sender, recipient)
+		VALUES($1, $2, 'pending', $3, $4)`;
+	let insertValues = [userId, friendId].sort();
+	insertValues.push(userId, friendId);
+
+	try {
+		await pool.query(insertSql, insertValues);
+		return res.status(200).json({
+			message: "Friend Request Sent"
+		});
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+});
+
+app.get("/account/getFriends", requireLogin, async (req, res) => {
+	console.log("HERE getFriends");
+	let userId = req.session.user.id;
+
+	let getFriendsSql = `
+	SELECT CASE WHEN user1=($1) THEN user2 ELSE user1 END AS id
+	FROM friends WHERE ((user1=($1) OR user2=($1)) AND status='accepted')
+	`;
+	let getFriendsValues = [userId];
+
+	let friends = [];
+	try {
+		let result = await pool.query(getFriendsSql, getFriendsValues);
+		if (result.rowCount === 0) {
+			return res.status(200).json({
+				message: "Success",
+				contents: result.rows
+			});
+		}
+		let contents = result.rows;
+		for (let [key, value] of Object.entries(contents)) {
+			friends.push(value["id"]);
+		}
+
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+
+	let getFriendsInfoSql = `SELECT id, username, email FROM users WHERE id=ANY($1)`;
+	let getFriendsInfoValues = [friends];
+
+	try {
+		let result = await pool.query(getFriendsInfoSql, getFriendsInfoValues);
+		console.log(result.rows);
+		return res.status(200).json({
+			message: "Success",
+			contents: result.rows
+		});
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+
+});
+
+app.get("/account/getFriendRequests", requireLogin, async (req, res) => {
+	let userId = req.session.user.id;
+
+	let getFriendsSql = `SELECT sender FROM friends WHERE (recipient=($1) AND status='pending')`;
+	let getFriendsValues = [userId];
+
+	let friends = [];
+	try {
+		let result = await pool.query(getFriendsSql, getFriendsValues);
+		console.log(result);
+		console.log(result.rows);
+		if (result.rowCount === 0) {
+			return res.status(200).json({
+				message: "Success",
+				contents: result.rows
+			});
+		}
+		let contents = result.rows;
+		for (let [key, value] of Object.entries(contents)) {
+			friends.push(value["sender"]);
+		}
+
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+	console.log(friends);
+
+	let getFriendsInfoSql = `SELECT id, username, email FROM users WHERE id=ANY($1)`;
+	let getFriendsInfoValues = [friends];
+
+	try {
+		let result = await pool.query(getFriendsInfoSql, getFriendsInfoValues);
+		console.log(result);
+		return res.status(200).json({
+			message: "Success",
+			contents: result.rows
+		});
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+});
+
+app.post("/account/acceptFriendRequest", requireLogin, async (req, res) => {
+	let userId = req.session.user.id;
+	let friendId = req.body.id;
+	console.log(userId, friendId);
+
+	let acceptFriendSql = `
+	UPDATE friends SET status='accepted'
+	WHERE user1=($1) AND user2=($2)`;
+	let acceptFriendValues = [userId, friendId].sort();
+
+	try {
+		await pool.query(acceptFriendSql, acceptFriendValues);
+		return res.status(200).json({
+			message: "Success"
+		});
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+});
+
+app.post("/account/declineFriendRequest", requireLogin, async (req, res) => {
+	let userId = req.session.user.id;
+	let friendId = req.body.id;
+
+	let deleteFriendSql = `
+	DELETE FROM friends
+	WHERE (user1=($1) AND user2=($2) and status='pending')`;
+	let deleteFriendValues = [userId, friendId].sort();
+	console.log(deleteFriendValues);
+
+	try {
+		await pool.query(deleteFriendSql, deleteFriendValues);
+		return res.status(200).json({
+			message: "Success"
+		});
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+});
 
 // Create a new trip
 app.post("/trips", requireLogin, async (req, res) => {
@@ -507,6 +726,18 @@ app.post("/trips/:id/members", requireLogin, async (req, res) => {
     }
 });
 
+function eventTimeError(startDate, endDate, startTime, endTime) {
+    if (startTime === null && endTime === null) return "";
+    let clock = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+    if (typeof startTime !== "string" || typeof endTime !== "string" || !clock.test(startTime) || !clock.test(endTime)) {
+        return "Enter both a start and an end time, or leave both blank.";
+    }
+    if (startDate === endDate && endTime <= startTime) {
+        return "End time must be after start time on the same day.";
+    }
+    return "";
+}
+
 app.post("/addEvent", requireLogin, async (req, res) => {
     let userId = req.session.user.id;
 
@@ -521,7 +752,12 @@ app.post("/addEvent", requireLogin, async (req, res) => {
     let eventTotalPrice = req.body.eventTotalPrice;
     let eventStartDate = req.body.eventStartDate;
     let eventEndDate = req.body.eventEndDate;
+    let startTime = req.body.eventStartTime || null;
+    let endTime = req.body.eventEndTime || null;
     let eventLocation = req.body.eventLocation;
+
+    let timeError = eventTimeError(eventStartDate, eventEndDate, startTime, endTime);
+    if (timeError) return res.status(400).json({ error: timeError });
 
     console.log(tripId, eventName, eventCategory, eventTotalPrice, eventStartDate, eventEndDate, eventLocation);
 
@@ -530,15 +766,22 @@ app.post("/addEvent", requireLogin, async (req, res) => {
 	//
 
     let sql = `
-       INSERT INTO events(travel_groups_id, event_name, category, total_price, start_date, end_date, location)
-	VALUES($1, $2, $3, $4, $5, $6, $7)
+       INSERT INTO events(travel_groups_id, event_name, category, total_price, start_date, end_date, location, start_time, end_time)
+	SELECT id, $2::text, $3::text, $4::float, $5::date, $6::date, $7::text, $8::time, $9::time
+	FROM travel_groups
+	WHERE id = $1
+	  AND $5::date >= start_date
+	  AND $6::date BETWEEN $5::date AND end_date
 	`;
 
     let values = [tripId, eventName, eventCategory, eventTotalPrice,
-	    eventStartDate, eventEndDate, eventLocation];
+	    eventStartDate, eventEndDate, eventLocation, startTime, endTime];
 
     try {
-	await pool.query(sql, values);
+	let result = await pool.query(sql, values);
+	if (result.rowCount === 0) {
+		return res.status(400).json({ error: "Event dates must be within the trip dates." });
+	}
 	res.status(200).json({
 		message: "Event added successfully"
 	});
@@ -565,6 +808,8 @@ app.get("/loadEvents", requireLogin, async (req, res) => {
 			total_price,
 			TO_CHAR(start_date, 'YYYY-MM-DD') as start_date,
 			TO_CHAR(end_date, 'YYYY-MM-DD') as end_date,
+			TO_CHAR(start_time, 'HH24:MI') as start_time,
+			TO_CHAR(end_time, 'HH24:MI') as end_time,
 			location
 		   FROM events WHERE travel_groups_id=($1)`;
 	let values = [tripId];
@@ -622,22 +867,33 @@ app.post("/editEvent", requireLogin, async (req, res) => {
 	let eventCategory= req.body.eventCategory;
 	let startDate = req.body.startDate;
 	let endDate = req.body.endDate;
+	let startTime = req.body.startTime || null;
+	let endTime = req.body.endTime || null;
 	let eventLocation = req.body.eventLocation;
 	let price = req.body.price;
 
+	let timeError = eventTimeError(startDate, endDate, startTime, endTime);
+	if (timeError) return res.status(400).json({ error: timeError });
+
 	let sql = `
-		UPDATE events 
-		SET 
+		UPDATE events
+		SET
 		event_name=($1),
 		category=($2),
 		start_date=($3),
 		end_date=($4),
 		location=($5),
-		total_price=($6)
+		total_price=($6),
+		start_time=($9),
+		end_time=($10)
 		WHERE (id=($7) AND travel_groups_id=($8))
+		  AND EXISTS (
+			SELECT 1 FROM travel_groups
+			WHERE id = $8
+			  AND $3::date >= start_date
+			  AND $4::date BETWEEN $3::date AND end_date
+		  )
 	`;
-
-	console.log(tripId, eventId, eventName, startDate, endDate, eventLocation, price);
 
 	let values = [
 		eventName,
@@ -647,11 +903,16 @@ app.post("/editEvent", requireLogin, async (req, res) => {
 		eventLocation,
 		price,
 		eventId,
-		tripId
+		tripId,
+		startTime,
+		endTime
 	];
 
 	try {
-		await pool.query(sql, values);
+		let result = await pool.query(sql, values);
+		if (result.rowCount === 0) {
+			return res.status(400).json({ error: "Event dates must be within the trip dates." });
+		}
 		res.status(200).json({
 			message: "Event edited successfully"
 		});
@@ -681,11 +942,9 @@ app.post("/populateMembers", requireLogin, async (req, res) => {
 	`;
 
 	let values = [tripId];
-	console.log(values);
 
 	try {
 		let result = await pool.query(sql, values);
-		console.log(result.rows);
 		res.status(200).json({
 			message: "Members retrieved successfully",
 			contents: result.rows
@@ -792,7 +1051,8 @@ let tripExpenseQuery = `
         expenses.amount,
         TO_CHAR(expenses.expense_date, 'YYYY-MM-DD') AS expense_date,
         users.username AS paid_by_username,
-        'expense' AS source
+        'expense' AS source,
+        (SELECT id FROM receipts WHERE expense_id = expenses.id) AS receipt_id
     FROM expenses
     JOIN users ON expenses.paid_by = users.id
     WHERE expenses.group_id = $1
@@ -810,7 +1070,8 @@ let tripExpenseQuery = `
         events.total_price AS amount,
         TO_CHAR(events.start_date, 'YYYY-MM-DD') AS expense_date,
         'Not recorded' AS paid_by_username,
-        'event' AS source
+        'event' AS source,
+        NULL::integer AS receipt_id
     FROM events
     WHERE events.travel_groups_id = $1
         AND LOWER(events.category) IN ('flight', 'hotel', 'excursion', 'activity', 'activities')
@@ -938,6 +1199,41 @@ app.get("/api/trips/:tripId", requireLogin, requireTripMember, (req, res) => {
         error: "Database error",
       });
     });
+});
+
+app.post("/api/trips/:tripId/flights", requireLogin, requireTripMember, async (req, res) => {
+  let tripId = req.params.tripId;
+  let { airline, price, outboundRoute, returnRoute } = req.body;
+
+  if (!airline || !outboundRoute || !Number.isFinite(price) || price < 0) {
+    return res.status(400).json({ error: "Flight details are missing or invalid." });
+  }
+
+  let outboundName = airline + " Outbound: " + outboundRoute;
+  let returnName = returnRoute ? airline + " Return: " + returnRoute : null;
+
+  // Save both legs together and charge the full fare only once.
+  let sql = `
+    INSERT INTO events (travel_groups_id, event_name, category, total_price, start_date, end_date, location)
+    SELECT id, $2::text, 'Flight', $3::float, start_date, start_date, $4::text
+    FROM travel_groups
+    WHERE id = $1 AND start_date <= end_date
+    UNION ALL
+    SELECT id, $5::text, 'Flight', 0, end_date, end_date, $6::text
+    FROM travel_groups
+    WHERE id = $1 AND start_date <= end_date AND $5::text IS NOT NULL
+  `;
+
+  try {
+    let result = await pool.query(sql, [tripId, outboundName, price, outboundRoute, returnName, returnRoute]);
+    if (result.rowCount === 0) {
+      return res.status(400).json({ error: "Set the trip dates before adding a flight." });
+    }
+    res.json({ message: "Event added successfully" });
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({ error: "Could not add flight." });
+  }
 });
 
 app.get("/api/trips/:tripId/flights", requireLogin, requireTripMember, (req, res) => {
@@ -1428,14 +1724,260 @@ app.delete("/trips/:tripId/expenses/:expenseId", requireLogin, requireTripMember
     let expenseId = Number(req.params.expenseId);
     if (!Number.isSafeInteger(expenseId) || expenseId < 1) return res.status(400).json({ error: "Invalid expense" });
     try {
-        let result = await pool.query("DELETE FROM expenses WHERE id = $1 AND group_id = $2 RETURNING id",
+        let result = await pool.query("DELETE FROM expenses WHERE id = $1 AND group_id = $2 AND NOT EXISTS (SELECT 1 FROM receipts WHERE expense_id = expenses.id) RETURNING id",
             [expenseId, req.params.tripId]);
-        if (!result.rows.length) return res.status(404).json({ error: "Expense not found" });
+        if (!result.rows.length) return res.status(409).json({ error: "Expense not found or linked to a receipt. Delete receipt expenses from the Receipts page." });
         res.json({ message: "Expense deleted" });
     } catch (error) {
         console.log(error);
         res.status(500).json({ error: "Could not delete expense" });
     }
+});
+
+// Receipt routes
+function getReceiptId(req) {
+    let id = Number(req.params.receiptId);
+    if (!Number.isSafeInteger(id) || id < 1) {
+        throw new Error("Invalid receipt.");
+    }
+    return id;
+}
+
+function validateReceipt(body) {
+    let { title, date, category, paidBy, items, tax, tip } = body || {};
+    let categories = ["Lodging", "Food", "Transportation", "Activities", "Other"];
+    if (typeof title !== "string" || !title.trim() || title.length > 150 ||
+        !categories.includes(category) || !Number.isSafeInteger(paidBy) || paidBy < 1 ||
+        typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        throw new Error("Enter a receipt name, date, category, and payer.");
+    }
+
+    let parsed = new Date(date + "T00:00:00Z");
+    if (isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
+        throw new Error("Invalid receipt date.");
+    }
+
+    return {
+        title: title.trim(),
+        date,
+        category,
+        paidBy,
+        ...calculateReceipt(items, tax, tip)
+    };
+}
+
+function receiptPhoto(photo) {
+    if (photo === undefined || photo === null) {
+        return null;
+    }
+    if (typeof photo !== "string" || photo.length > 7100000) {
+        throw new Error("Photo must be a JPG, PNG, or WebP under 5 MB.");
+    }
+
+    let match = photo.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/);
+    if (!match) {
+        throw new Error("Upload a JPG, PNG, or WebP photo.");
+    }
+
+    let bytes = Buffer.from(match[2], "base64");
+    if (bytes.length < 12 || bytes.length > 5 * 1024 * 1024) {
+        throw new Error("Invalid photo or photo exceeds 5 MB.");
+    }
+
+    let valid;
+    if (match[1] === "image/jpeg") {
+        valid = bytes.subarray(0, 3).equals(Buffer.from([255, 216, 255]));
+    } else if (match[1] === "image/png") {
+        valid = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    } else {
+        valid = bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP";
+    }
+    if (!valid) {
+        throw new Error("The file does not match its image type.");
+    }
+    return { bytes: bytes, mime: match[1] };
+}
+
+app.get("/trips/:tripId/receipts", requireLogin, requireTripMember, async (req, res) => {
+    try {
+        let result = await pool.query(
+            `SELECT r.id, r.title, r.category, TO_CHAR(r.receipt_date, 'YYYY-MM-DD') AS date,
+                    r.total, r.paid_by, r.created_by, u.username AS payer,
+                    (r.photo IS NOT NULL) AS has_photo
+             FROM receipts r JOIN users u ON u.id = r.paid_by
+             WHERE r.group_id = $1 ORDER BY r.receipt_date DESC, r.id DESC`,
+            [req.params.tripId]
+        );
+        res.json({ receipts: result.rows });
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ error: "Could not load receipts." });
+    }
+});
+
+app.get("/trips/:tripId/receipts/:receiptId/photo", requireLogin, requireTripMember, async (req, res) => {
+    try {
+        let result = await pool.query(
+            "SELECT photo, photo_type FROM receipts WHERE id = $1 AND group_id = $2",
+            [getReceiptId(req), req.params.tripId]
+        );
+        if (!result.rows[0] || !result.rows[0].photo) {
+            return res.status(404).json({ error: "Photo not found." });
+        }
+        res.set({
+            "Content-Type": result.rows[0].photo_type,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store"
+        });
+        res.send(result.rows[0].photo);
+    } catch (error) {
+        res.status(400).json({ error: "Could not load photo." });
+    }
+});
+
+app.get("/trips/:tripId/receipts/:receiptId", requireLogin, requireTripMember, async (req, res) => {
+    try {
+        let result = await pool.query(
+            `SELECT id, expense_id, title, category, TO_CHAR(receipt_date, 'YYYY-MM-DD') AS date,
+                    paid_by, created_by, items, breakdown, (photo IS NOT NULL) AS has_photo
+             FROM receipts WHERE id = $1 AND group_id = $2`,
+            [getReceiptId(req), req.params.tripId]
+        );
+        if (!result.rows.length) {
+            return res.status(404).json({ error: "Receipt not found." });
+        }
+        res.json(result.rows[0]);
+    } catch (error) {
+        res.status(400).json({ error: "Could not load receipt." });
+    }
+});
+
+// Keep the receipt and its single linked expense in sync within one transaction.
+async function saveReceipt(req, res) {
+    let data;
+    let photo;
+    let id;
+    try {
+        data = validateReceipt(req.body);
+        photo = receiptPhoto(req.body.photo);
+        id = req.method === "PUT" ? getReceiptId(req) : null;
+    } catch (error) {
+        return res.status(400).json({ error: error.message });
+    }
+
+    let client;
+    try {
+        client = await pool.connect();
+        await client.query("BEGIN");
+        let members = await client.query(
+            "SELECT user_id FROM group_members WHERE group_id = $1 FOR SHARE",
+            [req.params.tripId]
+        );
+        let allowed = new Set(members.rows.map(function (row) {
+            return row.user_id;
+        }));
+        let invalidAssignee = data.items.some(function (item) {
+            return item.members.some(function (userId) {
+                return !allowed.has(userId);
+            });
+        });
+        if (!allowed.has(req.session.user.id) || !allowed.has(data.paidBy) || invalidAssignee) {
+            await client.query("ROLLBACK");
+            return res.status(400).json({ error: "The payer and selected people must be trip members." });
+        }
+
+        let total = (data.totalCents / 100).toFixed(2);
+        let expenseId;
+        if (id) {
+            let existing = await client.query(
+                "SELECT expense_id, created_by FROM receipts WHERE id = $1 AND group_id = $2 FOR UPDATE",
+                [id, req.params.tripId]
+            );
+            if (!existing.rows.length || existing.rows[0].created_by !== req.session.user.id) {
+                await client.query("ROLLBACK");
+                return res.status(403).json({ error: "Only the receipt creator can edit it." });
+            }
+            expenseId = existing.rows[0].expense_id;
+            await client.query(
+                "UPDATE expenses SET description=$1, category=$2, amount=$3, expense_date=$4, paid_by=$5 WHERE id=$6",
+                [data.title, data.category, total, data.date, data.paidBy, expenseId]
+            );
+        } else {
+            let expense = await client.query(
+                `INSERT INTO expenses(group_id, description, category, amount, expense_date, paid_by, created_by)
+                 VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+                [req.params.tripId, data.title, data.category, total, data.date, data.paidBy, req.session.user.id]
+            );
+            expenseId = expense.rows[0].id;
+        }
+
+        let values = [
+            data.title,
+            data.category,
+            data.date,
+            data.paidBy,
+            total,
+            JSON.stringify(data.items),
+            JSON.stringify(data),
+            photo ? photo.bytes : null,
+            photo ? photo.mime : null
+        ];
+        if (id) {
+            await client.query(
+                `UPDATE receipts SET title=$1, category=$2, receipt_date=$3, paid_by=$4, total=$5, items=$6, breakdown=$7,
+                 photo=CASE WHEN $10 THEN NULL WHEN $8::bytea IS NOT NULL THEN $8 ELSE photo END,
+                 photo_type=CASE WHEN $10 THEN NULL WHEN $8::bytea IS NOT NULL THEN $9 ELSE photo_type END
+                 WHERE id=$11`,
+                [...values, req.body.removePhoto === true && !photo, id]
+            );
+        } else {
+            let receipt = await client.query(
+                `INSERT INTO receipts(title,category,receipt_date,paid_by,total,items,breakdown,photo,photo_type,group_id,expense_id,created_by)
+                 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+                [...values, req.params.tripId, expenseId, req.session.user.id]
+            );
+            id = receipt.rows[0].id;
+        }
+        await client.query("COMMIT");
+        res.status(req.method === "PUT" ? 200 : 201).json({ id: id });
+    } catch (error) {
+        if (client) {
+            await client.query("ROLLBACK");
+        }
+        console.error(error);
+        res.status(500).json({ error: "Could not save receipt." });
+    } finally {
+        if (client) {
+            client.release();
+        }
+    }
+}
+
+app.post("/trips/:tripId/receipts", requireLogin, requireTripMember, saveReceipt);
+app.put("/trips/:tripId/receipts/:receiptId", requireLogin, requireTripMember, saveReceipt);
+
+app.delete("/trips/:tripId/receipts/:receiptId", requireLogin, requireTripMember, async (req, res) => {
+    try {
+        // The foreign key removes the receipt when its linked expense is deleted.
+        let result = await pool.query(
+            `DELETE FROM expenses WHERE id IN
+             (SELECT expense_id FROM receipts WHERE id=$1 AND group_id=$2 AND created_by=$3) RETURNING id`,
+            [getReceiptId(req), req.params.tripId, req.session.user.id]
+        );
+        if (!result.rows.length) {
+            return res.status(403).json({ error: "Receipt not found or only its creator can delete it." });
+        }
+        res.json({ message: "Receipt and linked expense deleted." });
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ error: "Could not delete receipt." });
+    }
+});
+
+app.use((error, req, res, next) => {
+    if (error.type === "entity.too.large") return res.status(413).json({ error: "Request is too large." });
+    if (error.type === "entity.parse.failed") return res.status(400).json({ error: "Invalid request data." });
+    next(error);
 });
 
 app.listen(port, hostname, () => {

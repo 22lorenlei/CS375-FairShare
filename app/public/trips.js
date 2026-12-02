@@ -322,18 +322,9 @@ function displayTrips() {
             membersModal.style.display = "flex";
         });
 
-	let membersPageButton = document.createElement("button");
-	membersPageButton.className = "view-button";
-	membersPageButton.textContent = "Members Page";
-
-	membersPageButton.addEventListener("click", function () {
-		window.location.href = "/members.html?tripId=" + encodeURIComponent(trip.id);
-	});
-
         buttons.appendChild(viewButton);
         buttons.appendChild(itineraryButton);
         buttons.appendChild(addMembersButton);
-	buttons.appendChild(membersPageButton);
 
         details.appendChild(title);
         details.appendChild(dates);

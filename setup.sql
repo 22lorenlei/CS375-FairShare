@@ -2,12 +2,14 @@
 CREATE DATABASE fairshare;
 \c fairshare
 
+DROP TABLE IF EXISTS receipts CASCADE;
 DROP TABLE IF EXISTS expenses CASCADE;
 DROP TABLE IF EXISTS events CASCADE;
 DROP TABLE IF EXISTS users CASCADE;
 DROP TABLE IF EXISTS travel_groups CASCADE;
 DROP TABLE IF EXISTS group_members CASCADE;
 DROP TABLE IF EXISTS user_responsibility CASCADE;
+DROP TABLE IF EXISTS friends CASCADE;
 
 CREATE TABLE users (
     id SERIAL PRIMARY KEY,
@@ -41,6 +43,8 @@ CREATE TABLE events (
 	total_price FLOAT,
 	start_date DATE,
 	end_date DATE,
+	start_time TIME,
+	end_time TIME,
 	location VARCHAR(100)
 );
 
@@ -64,4 +68,32 @@ CREATE TABLE expenses (
     expense_date DATE NOT NULL,
     paid_by INTEGER NOT NULL REFERENCES users(id),
     created_by INTEGER NOT NULL REFERENCES users(id)
+);
+
+CREATE TABLE receipts (
+    id SERIAL PRIMARY KEY,
+    group_id INTEGER NOT NULL REFERENCES travel_groups(id),
+    expense_id INTEGER UNIQUE NOT NULL REFERENCES expenses(id) ON DELETE CASCADE,
+    title VARCHAR(150) NOT NULL,
+    category VARCHAR(30) NOT NULL,
+    receipt_date DATE NOT NULL,
+    paid_by INTEGER NOT NULL REFERENCES users(id),
+    created_by INTEGER NOT NULL REFERENCES users(id),
+    total NUMERIC(10,2) NOT NULL CHECK (total > 0),
+    items JSONB NOT NULL,
+    breakdown JSONB NOT NULL,
+    photo BYTEA,
+    photo_type VARCHAR(30)
+);
+
+/* A friends B is the same as B friends A. We just pick one direction. Status is 'pending' or 'accepted' */
+CREATE TABLE friends (
+	user1 INTEGER NOT NULL REFERENCES users(id),
+	user2 INTEGER NOT NULL REFERENCES users(id),
+	status VARCHAR(100),
+	sender INTEGER NOT NULL REFERENCES users(id),
+	recipient INTEGER NOT NULL REFERENCES users(id),
+
+	PRIMARY KEY (user1, user2),
+	CHECK (user1 < user2) /* to prevent storing equivalent friendship, we store one direction */
 );
