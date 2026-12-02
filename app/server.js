@@ -756,6 +756,12 @@ app.post("/addEvent", requireLogin, async (req, res) => {
     let endTime = req.body.eventEndTime || null;
     let eventLocation = req.body.eventLocation;
 
+    let preventDuplicate = req.body.preventDuplicate === true;
+    if (preventDuplicate && eventTotalPrice !== null &&
+        (!Number.isFinite(eventTotalPrice) || eventTotalPrice < 0)) {
+        return res.status(400).json({ error: "Invalid travel price." });
+    }
+
     let timeError = eventTimeError(eventStartDate, eventEndDate, startTime, endTime);
     if (timeError) return res.status(400).json({ error: timeError });
 
@@ -777,19 +783,49 @@ app.post("/addEvent", requireLogin, async (req, res) => {
     let values = [tripId, eventName, eventCategory, eventTotalPrice,
 	    eventStartDate, eventEndDate, eventLocation, startTime, endTime];
 
+    let client;
     try {
-	let result = await pool.query(sql, values);
+        client = await pool.connect();
+        await client.query("BEGIN");
+        // Lock this trip while saving so repeat requests cannot insert twice.
+        if (preventDuplicate) {
+            let trip = await client.query(
+                `SELECT id FROM travel_groups WHERE id=$1 AND EXISTS
+                 (SELECT 1 FROM group_members WHERE group_id=$1 AND user_id=$2)
+                 FOR UPDATE`, [tripId, userId]);
+            if (trip.rows.length === 0) {
+                await client.query("ROLLBACK");
+                return res.status(403).json({ error: "You must be a trip member." });
+            }
+            let existing = await client.query(
+                `SELECT id FROM events WHERE travel_groups_id=$1 AND event_name=$2 AND category=$3
+                 AND total_price IS NOT DISTINCT FROM $4::float
+                 AND start_date=$5::date AND end_date=$6::date
+                 AND location IS NOT DISTINCT FROM $7::text
+                 AND start_time IS NOT DISTINCT FROM $8::time
+                 AND end_time IS NOT DISTINCT FROM $9::time`, values);
+            if (existing.rows.length > 0) {
+                await client.query("COMMIT");
+                return res.json({ message: "Event added successfully", alreadyAdded: true });
+            }
+        }
+	let result = await client.query(sql, values);
 	if (result.rowCount === 0) {
+        await client.query("ROLLBACK");
 		return res.status(400).json({ error: "Event dates must be within the trip dates." });
 	}
+    await client.query("COMMIT");
 	res.status(200).json({
 		message: "Event added successfully"
 	});
     } catch (error) {
+        if (client) await client.query("ROLLBACK");
 	console.log(error);
 	res.status(400).json({
 		message: "Database problem"
 	});
+    } finally {
+        if (client) client.release();
     }
 });
 
@@ -1061,7 +1097,11 @@ let tripExpenseQuery = `
 
     SELECT
         events.id,
-        events.event_name AS description,
+        CASE
+            WHEN LOWER(events.category) = 'flight' AND events.event_name LIKE '% Outbound: %'
+                THEN events.event_name || ' (total fare)'
+            ELSE events.event_name
+        END AS description,
         CASE LOWER(events.category)
             WHEN 'flight' THEN 'Transportation'
             WHEN 'hotel' THEN 'Lodging'
@@ -1075,6 +1115,9 @@ let tripExpenseQuery = `
     FROM events
     WHERE events.travel_groups_id = $1
         AND LOWER(events.category) IN ('flight', 'hotel', 'excursion', 'activity', 'activities')
+        -- The outbound event holds the fare; the return is only a calendar entry.
+        AND (LOWER(events.category) = 'flight' AND events.total_price = 0
+             AND events.event_name LIKE '% Return: %') IS NOT TRUE
     ORDER BY expense_date DESC NULLS LAST, source, id DESC
 `;
 
@@ -1224,15 +1267,45 @@ app.post("/api/trips/:tripId/flights", requireLogin, requireTripMember, async (r
     WHERE id = $1 AND start_date <= end_date AND $5::text IS NOT NULL
   `;
 
+  let client;
   try {
-    let result = await pool.query(sql, [tripId, outboundName, price, outboundRoute, returnName, returnRoute]);
-    if (result.rowCount === 0) {
+    client = await pool.connect();
+    await client.query("BEGIN");
+    let trip = await client.query(
+      "SELECT id FROM travel_groups WHERE id=$1 AND start_date <= end_date FOR UPDATE", [tripId]);
+    if (trip.rows.length === 0) {
+      await client.query("ROLLBACK");
       return res.status(400).json({ error: "Set the trip dates before adding a flight." });
     }
+    let values = [tripId, outboundName, price, outboundRoute, returnName, returnRoute];
+    let existing = await client.query(
+      `SELECT events.id FROM events JOIN travel_groups ON travel_groups.id=events.travel_groups_id
+       WHERE travel_groups.id=$1 AND events.event_name=$2 AND events.category='Flight'
+         AND events.total_price=$3 AND events.location=$4
+         AND events.start_date=travel_groups.start_date AND events.end_date=travel_groups.start_date
+         AND ($5::text IS NULL OR EXISTS (
+           SELECT 1 FROM events AS return_event WHERE return_event.travel_groups_id=$1
+             AND return_event.event_name=$5 AND return_event.category='Flight'
+             AND return_event.total_price=0 AND return_event.location=$6
+             AND return_event.start_date=travel_groups.end_date AND return_event.end_date=travel_groups.end_date
+         ))`, values);
+    if (existing.rows.length > 0) {
+      await client.query("COMMIT");
+      return res.json({ message: "Event added successfully", alreadyAdded: true });
+    }
+    let result = await client.query(sql, values);
+    if (result.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "Set the trip dates before adding a flight." });
+    }
+    await client.query("COMMIT");
     res.json({ message: "Event added successfully" });
   } catch (error) {
+    if (client) await client.query("ROLLBACK");
     console.log(error);
     res.status(500).json({ error: "Could not add flight." });
+  } finally {
+    if (client) client.release();
   }
 });
 

@@ -24,6 +24,19 @@ let tripEndDate = "";
 let tripMemberCount = 1;
 let tripLocation = "";
 
+// Only save a price when the result gives a single USD amount.
+function travelPrice(value) {
+  if (value == null) return null;
+  let text = String(value).trim();
+  if (text.toLowerCase() == "free") return 0;
+  if (!/^(?:USD\s*|\$\s*)?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?(?:\s*USD)?$/.test(text)) {
+    return null;
+  }
+  let amount = Number(text.replace(/USD/g, "").replace("$", "").replace(/,/g, "").trim());
+  if (!Number.isFinite(amount) || amount < 0) return null;
+  return amount;
+}
+
 function formatTime(dateTime) {
   let time = dateTime.substring(11, 16);
 
@@ -142,7 +155,12 @@ searchButton.addEventListener("click", () => {
           airline.textContent = flight.airline;
 
           let price = document.createElement("p");
-          price.textContent = "$" + flight.price + " " + flight.currency;
+          let fareType = "One-way total";
+          if (flight.returning != null) {
+            fareType = "Round-trip total";
+          }
+          price.textContent = fareType + " for " + tripMemberCount +
+            " traveler(s): $" + flight.price + " " + flight.currency;
 
           flightDiv.append(airline);
           flightDiv.append(price);
@@ -220,6 +238,7 @@ searchButton.addEventListener("click", () => {
           addButton.className = "add-trip-button";
 
           addButton.addEventListener("click", () => {
+            if (addButton.disabled) return;
             let outboundRoute =
               flight.outbound.origin + " to " + flight.outbound.destination;
             let returnRoute = null;
@@ -246,7 +265,9 @@ searchButton.addEventListener("click", () => {
               })
               .then((body) => {
                 if (body.message == "Event added successfully") {
-                  addButton.textContent = "Added";
+                  addButton.textContent = body.alreadyAdded ? "Already added" : "Added";
+                  message.textContent = body.alreadyAdded ? "This flight is already in the trip." :
+                    "Saved flight fare: $" + flight.price + " " + flight.currency;
                 } else {
                   message.textContent = body.error || "Could not add flight.";
                   addButton.disabled = false;
@@ -347,13 +368,14 @@ searchHotelsButton.addEventListener("click", () => {
             hotelDiv.append(nightlyPrice);
           }
 
-          if (hotel.total_price != null) {
-            let totalPrice = document.createElement("p");
-
-            totalPrice.textContent = "Total: " + hotel.total_price;
-
-            hotelDiv.append(totalPrice);
+          let hotelPrice = travelPrice(hotel.total_price);
+          let totalPrice = document.createElement("p");
+          if (hotelPrice != null) {
+            totalPrice.textContent = "Stay total: $" + hotelPrice.toFixed(2) + " USD";
+          } else {
+            totalPrice.textContent = "Stay total: Price not available";
           }
+          hotelDiv.append(totalPrice);
 
           if (hotel.check_in_time != null) {
             let checkInTime = document.createElement("p");
@@ -376,13 +398,9 @@ searchHotelsButton.addEventListener("click", () => {
           addButton.className = "add-trip-button";
 
           addButton.addEventListener("click", () => {
-            let totalPrice = 0;
-
-            if (hotel.total_price != null) {
-              totalPrice = Number(
-                hotel.total_price.replace("$", "").replace(",", ""),
-              );
-            }
+            if (addButton.disabled) return;
+            addButton.disabled = true;
+            hotelMessage.textContent = "";
 
             fetch("/addEvent", {
               method: "POST",
@@ -393,7 +411,8 @@ searchHotelsButton.addEventListener("click", () => {
                 tripId: Number(tripId),
                 eventName: hotel.name,
                 eventCategory: "Hotel",
-                eventTotalPrice: totalPrice,
+                eventTotalPrice: hotelPrice,
+                preventDuplicate: true,
                 eventStartDate: checkIn,
                 eventEndDate: checkOut,
 
@@ -405,14 +424,17 @@ searchHotelsButton.addEventListener("click", () => {
               })
               .then((body) => {
                 if (body.message == "Event added successfully") {
-                  addButton.textContent = "Added";
-                  addButton.disabled = true;
+                  addButton.textContent = body.alreadyAdded ? "Already added" : "Added";
+                  hotelMessage.textContent = body.alreadyAdded ? "This hotel stay is already in the trip." :
+                    "Hotel added for " + checkIn + " to " + checkOut + ".";
                 } else {
-                  console.log(body);
+                  hotelMessage.textContent = body.error || body.message || "Could not add hotel.";
+                  addButton.disabled = false;
                 }
               })
               .catch((error) => {
-                console.log(error);
+                hotelMessage.textContent = "Could not add hotel. Please try again.";
+                addButton.disabled = false;
               });
           });
 
@@ -484,8 +506,9 @@ searchActivitiesButton.addEventListener("click", () => {
 
           let price = document.createElement("p");
 
-          if (activity.price != null) {
-            price.textContent = "Price: " + activity.price;
+          let activityPrice = travelPrice(activity.price);
+          if (activityPrice != null) {
+            price.textContent = "Price: $" + activityPrice.toFixed(2) + " USD";
           } else {
             price.textContent = "Price: Not available";
           }
@@ -497,20 +520,9 @@ searchActivitiesButton.addEventListener("click", () => {
           addButton.className = "add-trip-button";
 
           addButton.addEventListener("click", () => {
-            let activityPrice = null;
-
-            if (activity.price != null) {
-              let priceText = String(activity.price);
-
-              priceText = priceText.replace("$", "");
-              priceText = priceText.replace(",", "");
-
-              activityPrice = Number(priceText);
-
-              if (isNaN(activityPrice)) {
-                activityPrice = null;
-              }
-            }
+            if (addButton.disabled) return;
+            addButton.disabled = true;
+            activityMessage.textContent = "";
 
             let activityLocation = tripLocation;
 
@@ -532,6 +544,7 @@ searchActivitiesButton.addEventListener("click", () => {
                 eventName: activity.title,
                 eventCategory: "Excursion",
                 eventTotalPrice: activityPrice,
+                preventDuplicate: true,
                 eventStartDate: tripStartDate,
                 eventEndDate: tripStartDate,
                 eventLocation: activityLocation,
@@ -542,14 +555,17 @@ searchActivitiesButton.addEventListener("click", () => {
               })
               .then((body) => {
                 if (body.message == "Event added successfully") {
-                  addButton.textContent = "Added";
-                  addButton.disabled = true;
+                  addButton.textContent = body.alreadyAdded ? "Already added" : "Added";
+                  activityMessage.textContent = body.alreadyAdded ? "This activity is already in the trip." :
+                    "Activity added to the trip.";
                 } else {
-                  console.log(body);
+                  activityMessage.textContent = body.error || body.message || "Could not add activity.";
+                  addButton.disabled = false;
                 }
               })
               .catch((error) => {
-                console.log(error);
+                activityMessage.textContent = "Could not add activity. Please try again.";
+                addButton.disabled = false;
               });
           });
 
