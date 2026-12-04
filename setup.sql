@@ -45,7 +45,9 @@ CREATE TABLE events (
 	end_date DATE,
 	start_time TIME,
 	end_time TIME,
-	location VARCHAR(100)
+	location VARCHAR(100),
+    expense_category VARCHAR(30),
+    paid_by INTEGER REFERENCES users(id)
 );
 
 CREATE TABLE user_responsibility (
@@ -61,13 +63,19 @@ CREATE TABLE user_responsibility (
 
 CREATE TABLE expenses (
     id SERIAL PRIMARY KEY,
+    event_id INTEGER UNIQUE REFERENCES events(id) ON DELETE CASCADE,
     group_id INTEGER NOT NULL REFERENCES travel_groups(id),
     description VARCHAR(150) NOT NULL,
     category VARCHAR(30) NOT NULL,
-    amount NUMERIC(10,2) NOT NULL CHECK (amount > 0),
-    expense_date DATE NOT NULL,
-    paid_by INTEGER NOT NULL REFERENCES users(id),
-    created_by INTEGER NOT NULL REFERENCES users(id)
+    amount NUMERIC(10,2),
+    expense_date DATE,
+    paid_by INTEGER REFERENCES users(id),
+    created_by INTEGER NOT NULL REFERENCES users(id),
+    CONSTRAINT expenses_valid_details CHECK (
+        (event_id IS NULL AND amount IS NOT NULL AND amount > 0
+            AND expense_date IS NOT NULL AND paid_by IS NOT NULL)
+        OR (event_id IS NOT NULL AND (amount IS NULL OR amount >= 0))
+    )
 );
 
 CREATE TABLE receipts (

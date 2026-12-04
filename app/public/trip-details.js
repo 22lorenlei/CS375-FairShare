@@ -8,6 +8,9 @@ if (tripId) {
 let tripData;
 let expenses = [];
 let showAll = false;
+let editingExpenseId = null;
+let editingExpenseSource = "expense";
+let savingExpense = false;
 let modal = document.getElementById("expenseModal");
 let form = document.getElementById("expenseForm");
 let pageMessage = document.getElementById("pageMessage");
@@ -113,26 +116,35 @@ function renderExpenses() {
             rows.appendChild(row);
             return;
         }
-        if (expense.source === "event") {
-            let link = document.createElement("a");
-            link.href = "/itinerary.html?tripId=" + encodeURIComponent(tripId);
-            link.textContent = "Manage in itinerary";
-            actions.appendChild(link);
-            row.appendChild(actions);
-            rows.appendChild(row);
-            return;
-        }
+        let editButton = document.createElement("button");
+        editButton.type = "button";
+        editButton.className = "view-button";
+        editButton.textContent = "Edit";
+        editButton.setAttribute("aria-label", "Edit expense: " + expense.description);
+        editButton.addEventListener("click", function () {
+            openExpenseEditor(expense);
+        });
+        actions.appendChild(editButton);
+
         let button = document.createElement("button");
         button.type = "button";
         button.className = "delete-expense";
         button.textContent = "Delete";
         button.setAttribute("aria-label", "Delete expense: " + expense.description);
         button.addEventListener("click", async function () {
-            if (!window.confirm('Delete "' + expense.description + '"? This cannot be undone.')) return;
+            let prompt = 'Delete "' + expense.description + '"? This cannot be undone.';
+            if (expense.source === "event") {
+                prompt += " This also removes the event from the itinerary.";
+            }
+            if (!window.confirm(prompt)) {
+                return;
+            }
             button.disabled = true;
             pageMessage.textContent = "";
             try {
-                await request("/trips/" + tripId + "/expenses/" + expense.id, { method: "DELETE" });
+                let resource = expense.source === "event" ? "event-expenses" : "expenses";
+                let id = expense.source === "event" ? expense.event_id : expense.id;
+                await request("/trips/" + tripId + "/" + resource + "/" + id, { method: "DELETE" });
                 expenses = expenses.filter(function (item) { return item.source !== expense.source || item.id !== expense.id; });
                 renderExpenses();
             } catch (error) {
@@ -155,30 +167,72 @@ document.getElementById("viewAllExpenses").addEventListener("click", function ()
     showAll = !showAll;
     renderExpenses();
 });
-document.getElementById("openExpense").addEventListener("click", function () {
+function openExpenseEditor(expense) {
     form.reset();
+    editingExpenseId = expense ? (expense.source === "event" ? expense.event_id : expense.id) : null;
+    editingExpenseSource = expense ? expense.source : "expense";
+    document.getElementById("expenseDescription").maxLength = editingExpenseSource === "event" ? 100 : 150;
+    document.getElementById("expenseAmount").min = editingExpenseSource === "event" ? "0" : "0.01";
     document.getElementById("expenseMessage").textContent = "";
-    document.getElementById("expensePayer").value = tripData.userId;
-    let today = new Date();
-    document.getElementById("expenseDate").value = today.getFullYear() + "-" +
-        String(today.getMonth() + 1).padStart(2, "0") + "-" + String(today.getDate()).padStart(2, "0");
+    document.getElementById("expenseModalTitle").textContent = expense ? "Edit Expense" : "Add Expense";
+    document.getElementById("expensePayer").value = expense && expense.paid_by ? expense.paid_by : tripData.userId;
+
+    if (expense) {
+        document.getElementById("expenseDescription").value = expense.description;
+        document.getElementById("expenseCategory").value = expense.category;
+        document.getElementById("expenseAmount").value = expense.amount;
+        document.getElementById("expenseDate").value = expense.expense_date;
+    } else {
+        let today = new Date();
+        document.getElementById("expenseDate").value = today.getFullYear() + "-" +
+            String(today.getMonth() + 1).padStart(2, "0") + "-" + String(today.getDate()).padStart(2, "0");
+    }
     modal.showModal();
+}
+
+document.getElementById("openExpense").addEventListener("click", function () {
+    openExpenseEditor();
 });
-document.getElementById("closeExpense").addEventListener("click", function () { modal.close(); });
+
+document.getElementById("closeExpense").addEventListener("click", function () {
+    if (!savingExpense) {
+        modal.close();
+    }
+});
+
+modal.addEventListener("cancel", function (event) {
+    if (savingExpense) {
+        event.preventDefault();
+    }
+});
+
 modal.addEventListener("click", function (event) {
     let rect = modal.getBoundingClientRect();
-    if (event.target === modal && (event.clientX < rect.left || event.clientX > rect.right ||
-        event.clientY < rect.top || event.clientY > rect.bottom)) modal.close();
+    if (!savingExpense && event.target === modal && (event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom)) {
+        modal.close();
+    }
 });
+
 form.addEventListener("submit", async function (event) {
     event.preventDefault();
+    if (savingExpense) {
+        return;
+    }
+    savingExpense = true;
     let button = document.getElementById("saveExpense");
     let message = document.getElementById("expenseMessage");
     message.textContent = "";
     button.disabled = true;
     try {
-        await request("/trips/" + tripId + "/expenses", {
-            method: "POST", headers: { "Content-Type": "application/json" },
+        let resource = editingExpenseSource === "event" ? "event-expenses" : "expenses";
+        let url = "/trips/" + tripId + "/" + resource;
+        if (editingExpenseId !== null) {
+            url += "/" + editingExpenseId;
+        }
+        await request(url, {
+            method: editingExpenseId !== null ? "PUT" : "POST",
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
                 description: document.getElementById("expenseDescription").value.trim(),
                 category: document.getElementById("expenseCategory").value,
@@ -189,10 +243,13 @@ form.addEventListener("submit", async function (event) {
         });
     } catch (error) {
         message.textContent = error.message;
+        savingExpense = false;
         button.disabled = false;
         return;
     }
     modal.close();
+    savingExpense = false;
+    editingExpenseId = null;
     button.disabled = false;
     pageMessage.textContent = "";
     try { await loadExpenses(); }

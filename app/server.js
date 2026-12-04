@@ -726,6 +726,60 @@ app.post("/trips/:id/members", requireLogin, async (req, res) => {
     }
 });
 
+// Save an event change and its linked expense in the same transaction.
+async function saveEventWithExpense(sql, values) {
+    let client = await pool.connect();
+    try {
+        await client.query("BEGIN");
+        let statement = sql.trim().replace(/;$/, "");
+        if (!/\bRETURNING\s+id\b/i.test(statement)) {
+            statement += " RETURNING id";
+        }
+        let result = await client.query(statement, values);
+        let eventIds = result.rows.map(function (row) {
+            return row.id;
+        });
+
+        if (eventIds.length) {
+            await client.query(
+                `INSERT INTO expenses
+                    (event_id, group_id, description, category, amount, expense_date, paid_by, created_by)
+                 SELECT events.id, events.travel_groups_id, COALESCE(events.event_name, 'Itinerary event'),
+                        COALESCE(events.expense_category, CASE LOWER(events.category)
+                            WHEN 'flight' THEN 'Transportation'
+                            WHEN 'hotel' THEN 'Lodging'
+                            ELSE 'Activities'
+                        END),
+                        events.total_price::NUMERIC(10,2), events.start_date, events.paid_by, travel_groups.created_by
+                 FROM events JOIN travel_groups ON travel_groups.id = events.travel_groups_id
+                 WHERE events.id = ANY($1::int[])
+                   AND LOWER(events.category) IN ('flight','hotel','excursion','activity','activities')
+                 ON CONFLICT (event_id) DO UPDATE SET
+                    group_id = EXCLUDED.group_id,
+                    description = EXCLUDED.description,
+                    category = EXCLUDED.category,
+                    amount = EXCLUDED.amount,
+                    expense_date = EXCLUDED.expense_date,
+                    paid_by = EXCLUDED.paid_by`,
+                [eventIds]
+            );
+            await client.query(
+                `DELETE FROM expenses WHERE event_id IN
+                 (SELECT id FROM events WHERE id = ANY($1::int[])
+                  AND (category IS NULL OR LOWER(category) NOT IN ('flight','hotel','excursion','activity','activities')))`,
+                [eventIds]
+            );
+        }
+        await client.query("COMMIT");
+        return result;
+    } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+
 function eventTimeError(startDate, endDate, startTime, endTime) {
     if (startTime === null && endTime === null) return "";
     let clock = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
@@ -778,7 +832,7 @@ app.post("/addEvent", requireLogin, async (req, res) => {
 	    eventStartDate, eventEndDate, eventLocation, startTime, endTime];
 
     try {
-	let result = await pool.query(sql, values);
+	let result = await saveEventWithExpense(sql, values);
 	if (result.rowCount === 0) {
 		return res.status(400).json({ error: "Event dates must be within the trip dates." });
 	}
@@ -909,7 +963,7 @@ app.post("/editEvent", requireLogin, async (req, res) => {
 	];
 
 	try {
-		let result = await pool.query(sql, values);
+		let result = await saveEventWithExpense(sql, values);
 		if (result.rowCount === 0) {
 			return res.status(400).json({ error: "Event dates must be within the trip dates." });
 		}
@@ -1164,39 +1218,92 @@ app.get("/api/trips/:tripId", requireLogin, requireTripMember, (req, res) => {
     });
 });
 
-app.post("/api/trips/:tripId/flights", requireLogin, requireTripMember, async (req, res) => {
-  let tripId = req.params.tripId;
-  let { airline, price, outboundRoute, returnRoute } = req.body;
-
-  if (!airline || !outboundRoute || !Number.isFinite(price) || price < 0) {
-    return res.status(400).json({ error: "Flight details are missing or invalid." });
-  }
-
-  let outboundName = airline + " Outbound: " + outboundRoute;
-  let returnName = returnRoute ? airline + " Return: " + returnRoute : null;
-
-  // Save both legs together and charge the full fare only once.
-  let sql = `
-    INSERT INTO events (travel_groups_id, event_name, category, total_price, start_date, end_date, location)
-    SELECT id, $2::text, 'Flight', $3::float, start_date, start_date, $4::text
-    FROM travel_groups
-    WHERE id = $1 AND start_date <= end_date
-    UNION ALL
-    SELECT id, $5::text, 'Flight', 0, end_date, end_date, $6::text
-    FROM travel_groups
-    WHERE id = $1 AND start_date <= end_date AND $5::text IS NOT NULL
-  `;
-
-  try {
-    let result = await pool.query(sql, [tripId, outboundName, price, outboundRoute, returnName, returnRoute]);
-    if (result.rowCount === 0) {
-      return res.status(400).json({ error: "Set the trip dates before adding a flight." });
+// Preserve the local departure/arrival clocks supplied by the flight API.
+// Converting through Date would shift these times into the server's time zone.
+function flightDateTime(value) {
+    if (typeof value !== "string") {
+        throw new Error("Flight departure and arrival times are required. Search again before adding the flight.");
     }
-    res.json({ message: "Event added successfully" });
-  } catch (error) {
-    console.log(error);
-    res.status(500).json({ error: "Could not add flight." });
-  }
+    let match = value.match(/^(\d{4}-\d{2}-\d{2})T([0-2]\d:[0-5]\d)(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?$/);
+    if (!match || Number(match[2].slice(0, 2)) > 23) {
+        throw new Error("Invalid flight date or time.");
+    }
+    let parsed = new Date(match[1] + "T00:00:00Z");
+    if (isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== match[1]) {
+        throw new Error("Invalid flight date.");
+    }
+    return { date: match[1], time: match[2] };
+}
+
+app.post("/api/trips/:tripId/flights", requireLogin, requireTripMember, async (req, res) => {
+    let tripId = req.params.tripId;
+    let { airline, price, outboundRoute, returnRoute, outbound, returning } = req.body || {};
+    if (typeof airline !== "string" || !airline.trim() ||
+        typeof outboundRoute !== "string" || !outboundRoute.trim() ||
+        (returnRoute != null && (typeof returnRoute !== "string" || !returnRoute.trim())) ||
+        !Number.isFinite(price) || price < 0 || price > 99999999.99) {
+        return res.status(400).json({ error: "Flight details are missing or invalid." });
+    }
+
+    let outboundName = airline + " Outbound: " + outboundRoute;
+    let returnName = returnRoute ? airline + " Return: " + returnRoute : null;
+    let departure;
+    let arrival;
+    let returnDeparture;
+    let returnArrival;
+    try {
+        departure = flightDateTime(outbound && outbound.departing_at);
+        arrival = flightDateTime(outbound && outbound.arriving_at);
+        if (returnName) {
+            returnDeparture = flightDateTime(returning && returning.departing_at);
+            returnArrival = flightDateTime(returning && returning.arriving_at);
+        }
+        if (outboundName.length > 100 || (returnName && returnName.length > 100)) {
+            throw new Error("Flight name is too long.");
+        }
+    } catch (error) {
+        return res.status(400).json({ error: error.message });
+    }
+
+    // Save both flight legs and their API times together; charge the fare once.
+    let sql = `
+        INSERT INTO events
+            (travel_groups_id, event_name, category, total_price, start_date, end_date, location, start_time, end_time)
+        SELECT id, $2::text, 'Flight', $3::float, $7::date, $8::date, $4::text, $9::time, $10::time
+        FROM travel_groups
+        WHERE id=$1 AND $7::date BETWEEN start_date AND end_date
+          AND ($5::text IS NULL OR $11::date BETWEEN start_date AND end_date)
+        UNION ALL
+        SELECT id, $5::text, 'Flight', 0, $11::date, $12::date, $6::text, $13::time, $14::time
+        FROM travel_groups
+        WHERE id=$1 AND $7::date BETWEEN start_date AND end_date
+          AND $11::date BETWEEN start_date AND end_date AND $5::text IS NOT NULL
+    `;
+    try {
+        let result = await saveEventWithExpense(sql, [
+            tripId,
+            outboundName,
+            price,
+            outboundRoute,
+            returnName,
+            returnRoute || null,
+            departure.date,
+            arrival.date,
+            departure.time,
+            arrival.time,
+            returnDeparture ? returnDeparture.date : null,
+            returnArrival ? returnArrival.date : null,
+            returnDeparture ? returnDeparture.time : null,
+            returnArrival ? returnArrival.time : null
+        ]);
+        if (result.rowCount === 0) {
+            return res.status(400).json({ error: "Flight departure dates must fall within the trip dates." });
+        }
+        res.json({ message: "Event added successfully" });
+    } catch (error) {
+        console.log(error);
+        res.status(500).json({ error: "Could not add flight." });
+    }
 });
 
 app.get("/api/trips/:tripId/flights", requireLogin, requireTripMember, (req, res) => {
@@ -1486,12 +1593,49 @@ app.get("/api/trips/:tripId/hotels", requireLogin, requireTripMember, (req, res)
     });
 });
 
+function activityDateWithinTrip(value, when, start, end) {
+    if (typeof value !== "string") {
+        return null;
+    }
+    let iso = value.match(/^(\d{4}-\d{2}-\d{2})(?:$|T)/);
+    let candidates = [];
+    if (iso) {
+        candidates.push(iso[1]);
+    } else {
+        let match = value.trim().match(/^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,?\s+)?([a-z]+)\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?$/i);
+        if (!match) {
+            return null;
+        }
+        let months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+        let month = months.indexOf(match[1].slice(0, 3).toLowerCase()) + 1;
+        if (!month) {
+            return null;
+        }
+        let contextYear = typeof when === "string" ? when.match(/\b(?:19|20|21)\d{2}\b/) : null;
+        let explicitYear = match[3] || (contextYear && contextYear[0]);
+        let firstYear = explicitYear ? Number(explicitYear) : Number(start.slice(0, 4));
+        let lastYear = explicitYear ? firstYear : Number(end.slice(0, 4));
+        for (let year = firstYear; year <= lastYear; year++) {
+            candidates.push(String(year).padStart(4, "0") + "-" + String(month).padStart(2, "0") + "-" + match[2].padStart(2, "0"));
+        }
+    }
+    let matches = candidates.filter(function (date) {
+        let parsed = new Date(date + "T00:00:00Z");
+        return !isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date && date >= start && date <= end;
+    });
+    return matches.length === 1 ? matches[0] : null;
+}
+
 app.get("/api/trips/:tripId/activities", requireLogin, requireTripMember, (req, res) => {
   let tripId = req.params.tripId;
+  let tripStart;
+  let tripEnd;
 
   pool
     .query(
-      `SELECT id, name AS trip_name, destination, start_date, end_date
+      `SELECT id, name AS trip_name, destination,
+           TO_CHAR(start_date, 'YYYY-MM-DD') AS start_date,
+           TO_CHAR(end_date, 'YYYY-MM-DD') AS end_date
     FROM travel_groups
     WHERE id = $1`,
       [tripId],
@@ -1507,9 +1651,19 @@ app.get("/api/trips/:tripId/activities", requireLogin, requireTripMember, (req, 
 
       let trip = result.rows[0];
 
+      tripStart = trip.start_date;
+      tripEnd = trip.end_date;
+      if (!tripStart || !tripEnd || tripEnd < tripStart || !trip.destination) {
+        res.status(400).json({ error: "Set valid trip dates and a destination before searching activities." });
+        return;
+      }
       let city = trip.destination.split(",")[0].trim();
-
-      let search = "events in " + city + " this weekend";
+      let displayDate = function (date) {
+        return new Date(date + "T00:00:00Z").toLocaleDateString("en-US", {
+          month: "long", day: "numeric", year: "numeric", timeZone: "UTC"
+        });
+      };
+      let search = "events in " + city + " from " + displayDate(tripStart) + " to " + displayDate(tripEnd);
 
       let searchLocation = trip.destination + ", United States";
 
@@ -1519,6 +1673,7 @@ app.get("/api/trips/:tripId/activities", requireLogin, requireTripMember, (req, 
         params: {
           engine: "google",
           q: search,
+          hl: "en",
           location: searchLocation,
           api_key: env["serpapi_key"],
         },
@@ -1530,17 +1685,26 @@ app.get("/api/trips/:tripId/activities", requireLogin, requireTripMember, (req, 
       }
 
       let results = response.data.events_results;
+      let emptyMessage = "No activities found for " + tripStart + " to " + tripEnd + ". Events may not be listed yet.";
       let activities = [];
 
       if (!results) {
         res.json({
           activities: activities,
+          message: emptyMessage,
         });
         return;
       }
 
       for (let i = 0; i < results.length; i++) {
         let result = results[i];
+
+        let rawDate = typeof result.date === "string" ? result.date : result.date && result.date.start_date;
+        let when = result.date && typeof result.date === "object" ? result.date.when : null;
+        let activityDate = activityDateWithinTrip(rawDate, when, tripStart, tripEnd);
+        if (!activityDate) {
+          continue;
+        }
 
         let activity = {
           title: result.title,
@@ -1552,13 +1716,8 @@ app.get("/api/trips/:tripId/activities", requireLogin, requireTripMember, (req, 
           event_token: result.event_token,
         };
 
-        if (result.date) {
-          if (typeof result.date === "string") {
-            activity.date = result.date;
-          } else if (result.date.start_date) {
-            activity.date = result.date.start_date;
-          }
-        }
+        activity.date = activityDate;
+        activity.start_date = activityDate;
 
         if (result.time) {
           activity.time = result.time;
@@ -1591,6 +1750,7 @@ app.get("/api/trips/:tripId/activities", requireLogin, requireTripMember, (req, 
 
       res.json({
         activities: activities,
+        message: activities.length ? "" : emptyMessage,
       });
     })
     .catch((error) => {
@@ -1625,28 +1785,17 @@ app.get("/trips/:tripId", requireLogin, requireTripMember, async (req, res) => {
 app.get("/trips/:tripId/expenses", requireLogin, requireTripMember, async (req, res) => {
     try {
         let result = await pool.query(
-            `SELECT * FROM (
-                SELECT expenses.id, expenses.description, expenses.category, expenses.amount,
-                       TO_CHAR(expense_date, 'YYYY-MM-DD') AS expense_date,
-                       users.username AS paid_by_username, 'expense' AS source,
-                       (SELECT id FROM receipts WHERE expense_id = expenses.id) AS receipt_id
-                FROM expenses JOIN users ON users.id = expenses.paid_by
-                WHERE group_id = $1
-                UNION ALL
-                SELECT events.id, event_name AS description,
-                       CASE LOWER(category)
-                           WHEN 'flight' THEN 'Transportation'
-                           WHEN 'hotel' THEN 'Lodging'
-                           ELSE 'Activities'
-                       END AS category,
-                       total_price AS amount,
-                       TO_CHAR(start_date, 'YYYY-MM-DD') AS expense_date,
-                       'Not recorded' AS paid_by_username, 'event' AS source, NULL::integer AS receipt_id
-                FROM events
-                WHERE travel_groups_id = $1
-                  AND LOWER(category) IN ('flight', 'hotel', 'excursion', 'activity', 'activities')
-             ) AS trip_expenses
-             ORDER BY expense_date DESC NULLS LAST, source, id DESC`, [req.params.tripId]);
+            `SELECT expenses.id, expenses.event_id, expenses.description, expenses.category, expenses.amount,
+                    TO_CHAR(expenses.expense_date, 'YYYY-MM-DD') AS expense_date,
+                    COALESCE(users.username, 'Not recorded') AS paid_by_username, expenses.paid_by,
+                    CASE WHEN expenses.event_id IS NULL THEN 'expense' ELSE 'event' END AS source,
+                    (SELECT id FROM receipts WHERE expense_id = expenses.id) AS receipt_id
+             FROM expenses
+             LEFT JOIN users ON users.id = expenses.paid_by
+             WHERE expenses.group_id = $1
+             ORDER BY expenses.expense_date DESC NULLS LAST, source, expenses.id DESC`,
+            [req.params.tripId]
+        );
         res.json({ expenses: result.rows });
     } catch (error) {
         console.log(error);
@@ -1654,8 +1803,15 @@ app.get("/trips/:tripId/expenses", requireLogin, requireTripMember, async (req, 
     }
 });
 
-app.post("/trips/:tripId/expenses", requireLogin, requireTripMember, async (req, res) => {
+async function saveExpense(req, res) {
     let { description, category, amount, date, paidBy } = req.body || {};
+    let editing = req.method === "PUT";
+    let expenseId = Number(req.params.expenseId);
+
+    if (editing && (!Number.isSafeInteger(expenseId) || expenseId < 1)) {
+        return res.status(400).json({ error: "Invalid expense" });
+    }
+
     if (typeof description !== "string" || !description.trim() || description.length > 150 ||
         !["Lodging", "Food", "Transportation", "Activities", "Other"].includes(category) ||
         typeof amount !== "string" || !/^\d{1,8}(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0 ||
@@ -1668,30 +1824,115 @@ app.post("/trips/:tripId/expenses", requireLogin, requireTripMember, async (req,
         return res.status(400).json({ error: "Invalid expense date" });
     }
     try {
-        let result = await pool.query(
-            `INSERT INTO expenses (group_id, description, category, amount, expense_date, paid_by, created_by)
-             SELECT $1, $2, $3, $4, $5, user_id, $7 FROM group_members
-             WHERE group_id = $1 AND user_id = $6 RETURNING id`,
-            [req.params.tripId, description.trim(), category, amount, date, paidBy, req.session.user.id]);
-        if (!result.rows.length) return res.status(400).json({ error: "The payer must be a trip member" });
-        res.status(201).json({ id: result.rows[0].id });
+        let result;
+        if (editing) {
+            result = await pool.query(
+                `UPDATE expenses SET description=$1, category=$2, amount=$3, expense_date=$4, paid_by=$5
+                 WHERE id=$6 AND group_id=$7 AND event_id IS NULL
+                   AND EXISTS (SELECT 1 FROM group_members WHERE group_id=$7 AND user_id=$5)
+                   AND NOT EXISTS (SELECT 1 FROM receipts WHERE expense_id=expenses.id)
+                 RETURNING id`,
+                [description.trim(), category, amount, date, paidBy, expenseId, req.params.tripId]
+            );
+            if (!result.rows.length) {
+                return res.status(409).json({
+                    error: "Expense not found, payer is not a member, or expense is linked to a receipt. Edit receipt expenses from Receipts."
+                });
+            }
+        } else {
+            result = await pool.query(
+                `INSERT INTO expenses (group_id, description, category, amount, expense_date, paid_by, created_by)
+                 SELECT $1, $2, $3, $4, $5, user_id, $7 FROM group_members
+                 WHERE group_id = $1 AND user_id = $6 RETURNING id`,
+                [req.params.tripId, description.trim(), category, amount, date, paidBy, req.session.user.id]
+            );
+            if (!result.rows.length) {
+                return res.status(400).json({ error: "The payer must be a trip member" });
+            }
+        }
+        res.status(editing ? 200 : 201).json({ id: result.rows[0].id });
     } catch (error) {
         console.log(error);
-        res.status(500).json({ error: "Could not add expense" });
+        res.status(500).json({ error: "Could not save expense" });
     }
-});
+}
+
+app.post("/trips/:tripId/expenses", requireLogin, requireTripMember, saveExpense);
+app.put("/trips/:tripId/expenses/:expenseId", requireLogin, requireTripMember, saveExpense);
 
 app.delete("/trips/:tripId/expenses/:expenseId", requireLogin, requireTripMember, async (req, res) => {
     let expenseId = Number(req.params.expenseId);
     if (!Number.isSafeInteger(expenseId) || expenseId < 1) return res.status(400).json({ error: "Invalid expense" });
     try {
-        let result = await pool.query("DELETE FROM expenses WHERE id = $1 AND group_id = $2 AND NOT EXISTS (SELECT 1 FROM receipts WHERE expense_id = expenses.id) RETURNING id",
+        let result = await pool.query("DELETE FROM expenses WHERE id = $1 AND group_id = $2 AND event_id IS NULL AND NOT EXISTS (SELECT 1 FROM receipts WHERE expense_id = expenses.id) RETURNING id",
             [expenseId, req.params.tripId]);
-        if (!result.rows.length) return res.status(409).json({ error: "Expense not found or linked to a receipt. Delete receipt expenses from the Receipts page." });
+        if (!result.rows.length) return res.status(409).json({ error: "Expense not found or linked to an itinerary event or receipt. Use the matching event or receipt controls." });
         res.json({ message: "Expense deleted" });
     } catch (error) {
         console.log(error);
         res.status(500).json({ error: "Could not delete expense" });
+    }
+});
+
+// Edit itinerary costs and update their linked expense in the same transaction.
+app.put("/trips/:tripId/event-expenses/:eventId", requireLogin, requireTripMember, async (req, res) => {
+    let id = Number(req.params.eventId);
+    let { description, category, amount, date, paidBy } = req.body || {};
+    if (!Number.isSafeInteger(id) || id < 1 ||
+        typeof description !== "string" || !description.trim() || description.length > 100 ||
+        !["Lodging", "Food", "Transportation", "Activities", "Other"].includes(category) ||
+        typeof amount !== "string" || !/^\d{1,8}(\.\d{1,2})?$/.test(amount) ||
+        !Number.isSafeInteger(paidBy) || paidBy < 1 ||
+        typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        return res.status(400).json({ error: "Enter valid expense details and an amount of zero or more." });
+    }
+    let parsed = new Date(date + "T00:00:00Z");
+    if (isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
+        return res.status(400).json({ error: "Invalid expense date." });
+    }
+    try {
+        // Move both dates by the same number of days to preserve the itinerary duration.
+        let result = await saveEventWithExpense(
+            `UPDATE events SET event_name=$1, expense_category=$2, total_price=$3, paid_by=$4,
+                    start_date=$5::date,
+                    end_date=$5::date + GREATEST(0, COALESCE(end_date - start_date, 0))
+             WHERE id=$6 AND travel_groups_id=$7
+               AND LOWER(events.category) IN ('flight','hotel','excursion','activity','activities')
+               AND EXISTS (SELECT 1 FROM group_members WHERE group_id=$7 AND user_id=$4)
+               AND EXISTS (SELECT 1 FROM travel_groups WHERE id=$7
+                           AND $5::date >= start_date
+                           AND $5::date + GREATEST(0, COALESCE(events.end_date - events.start_date, 0)) <= end_date)
+             RETURNING id`,
+            [description.trim(), category, amount, paidBy, date, id, req.params.tripId]
+        );
+        if (!result.rows.length) {
+            return res.status(400).json({ error: "Event not found, payer is not a member, or the event would fall outside the trip dates." });
+        }
+        res.json({ id: result.rows[0].id });
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ error: "Could not update expense." });
+    }
+});
+
+app.delete("/trips/:tripId/event-expenses/:eventId", requireLogin, requireTripMember, async (req, res) => {
+    let id = Number(req.params.eventId);
+    if (!Number.isSafeInteger(id) || id < 1) {
+        return res.status(400).json({ error: "Invalid event." });
+    }
+    try {
+        let result = await pool.query(
+            `DELETE FROM events WHERE id=$1 AND travel_groups_id=$2
+             AND LOWER(category) IN ('flight','hotel','excursion','activity','activities') RETURNING id`,
+            [id, req.params.tripId]
+        );
+        if (!result.rows.length) {
+            return res.status(404).json({ error: "Event not found." });
+        }
+        res.json({ message: "Event removed from expenses and itinerary." });
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ error: "Could not delete event." });
     }
 });
 

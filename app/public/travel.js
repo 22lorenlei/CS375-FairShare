@@ -11,7 +11,6 @@ let searchHotelsButton = document.getElementById("search-hotels");
 
 let hotelMessage = document.getElementById("hotel-message");
 let hotelResults = document.getElementById("hotel-results");
-
 let searchActivitiesButton = document.getElementById("search-activities");
 
 let activityMessage = document.getElementById("activity-message");
@@ -230,6 +229,14 @@ searchButton.addEventListener("click", () => {
                 price: Number(flight.price),
                 outboundRoute: outboundRoute,
                 returnRoute: returnRoute,
+                outbound: {
+                  departing_at: flight.outbound.departing_at,
+                  arriving_at: flight.outbound.arriving_at,
+                },
+                returning: flight.returning ? {
+                  departing_at: flight.returning.departing_at,
+                  arriving_at: flight.returning.arriving_at,
+                } : null,
               }),
             })
               .then((response) => {
@@ -410,7 +417,7 @@ searchActivitiesButton.addEventListener("click", () => {
       if (body.error) {
         activityMessage.textContent = body.error;
       } else if (body.activities.length == 0) {
-        activityMessage.textContent = "No activities found";
+        activityMessage.textContent = body.message || "No activities found for your trip dates.";
       } else {
         for (let i = 0; i < body.activities.length; i++) {
           let activity = body.activities[i];
@@ -500,8 +507,8 @@ searchActivitiesButton.addEventListener("click", () => {
                 eventName: activity.title,
                 eventCategory: "Excursion",
                 eventTotalPrice: activityPrice,
-                eventStartDate: tripStartDate,
-                eventEndDate: tripStartDate,
+                eventStartDate: activity.start_date,
+                eventEndDate: activity.start_date,
                 eventLocation: activityLocation,
               }),
             })

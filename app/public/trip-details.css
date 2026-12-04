@@ -208,3 +208,8 @@ select:focus-visible {
     }
 
 }
+
+/* Space between expense row actions. */
+#expenseRows .view-button {
+    margin-right: 8px;
+}
