@@ -1,3 +1,5 @@
+let upcomingPlansTimer;
+
 let tripId = new URLSearchParams(window.location.search).get("tripId");
 
 let startingBudget = document.getElementById("starting-budget");
@@ -69,21 +71,42 @@ fetch("/api/trips/" + tripId + "/overview")
     console.log(error);
   });
 
+// Compare calendar dates using the viewer's local date, without shifting event dates.
+function upcomingEvents(events, now = new Date()) {
+  let today = now.getFullYear() + "-" +
+    String(now.getMonth() + 1).padStart(2, "0") + "-" +
+    String(now.getDate()).padStart(2, "0");
+
+  return events.filter(function (event) {
+    let end = event.end_date || event.start_date;
+    return !end || end.substring(0, 10) >= today;
+  });
+}
+
 function displayEvents(events) {
+  // Refresh at local midnight even if the Overview page stays open.
+  clearTimeout(upcomingPlansTimer);
+  let now = new Date();
+  let midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  upcomingPlansTimer = setTimeout(function () {
+    displayEvents(events);
+  }, midnight.getTime() - now.getTime() + 50);
+
+  let visibleEvents = upcomingEvents(events, now);
   eventList.textContent = "";
 
-  if (events.length == 0) {
+  if (visibleEvents.length == 0) {
     let message = document.createElement("p");
 
-    message.textContent = "No plans have been added yet.";
+    message.textContent = "No upcoming plans.";
 
     eventList.append(message);
 
     return;
   }
 
-  for (let i = 0; i < events.length; i++) {
-    let event = events[i];
+  for (let i = 0; i < visibleEvents.length; i++) {
+    let event = visibleEvents[i];
 
     let eventDiv = document.createElement("div");
 
