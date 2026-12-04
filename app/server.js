@@ -780,6 +780,22 @@ async function saveEventWithExpense(sql, values) {
     }
 }
 
+// Planned events may not have a price yet. Keep unknown distinct from free.
+function optionalEventPrice(value) {
+    if (value === undefined || value === null || (typeof value === "string" && !value.trim())) {
+        return null;
+    }
+    if ((typeof value !== "number" && typeof value !== "string") ||
+        (typeof value === "string" && !/^\d{1,8}(\.\d{1,2})?$/.test(value.trim()))) {
+        throw new Error("Enter a valid price, or leave it blank if unknown.");
+    }
+    let amount = Number(value);
+    if (!Number.isFinite(amount) || amount < 0 || amount > 99999999.99) {
+        throw new Error("Price must be zero or more, or left blank if unknown.");
+    }
+    return amount;
+}
+
 function eventTimeError(startDate, endDate, startTime, endTime) {
     if (startTime === null && endTime === null) return "";
     let clock = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
@@ -803,7 +819,12 @@ app.post("/addEvent", requireLogin, async (req, res) => {
     let tripId = req.body.tripId;
     let eventName = req.body.eventName;
     let eventCategory = req.body.eventCategory;
-    let eventTotalPrice = req.body.eventTotalPrice;
+    let eventTotalPrice;
+    try {
+        eventTotalPrice = optionalEventPrice(req.body.eventTotalPrice);
+    } catch (error) {
+        return res.status(400).json({ error: error.message });
+    }
     let eventStartDate = req.body.eventStartDate;
     let eventEndDate = req.body.eventEndDate;
     let startTime = req.body.eventStartTime || null;
@@ -924,7 +945,12 @@ app.post("/editEvent", requireLogin, async (req, res) => {
 	let startTime = req.body.startTime || null;
 	let endTime = req.body.endTime || null;
 	let eventLocation = req.body.eventLocation;
-	let price = req.body.price;
+    let price;
+    try {
+        price = optionalEventPrice(req.body.price);
+    } catch (error) {
+        return res.status(400).json({ error: error.message });
+    }
 
 	let timeError = eventTimeError(startDate, endDate, startTime, endTime);
 	if (timeError) return res.status(400).json({ error: timeError });

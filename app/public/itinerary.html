@@ -99,8 +99,9 @@
                 <option value="Food"><option value="Flight"><option value="Hotel"><option value="Excursion">
             </datalist>
 
-            <label for="eventTotalPrice">Total Price</label>
-            <input id="eventTotalPrice" type="number" placeholder="0.00" min="0" step="0.01" required>
+            <label for="eventTotalPrice">Estimated price (optional)</label>
+            <input id="eventTotalPrice" type="number" placeholder="Leave blank if unknown" min="0" max="99999999.99" step="0.01" aria-describedby="eventPriceNote">
+            <p id="eventPriceNote" class="field-note">You can add the actual price after the event.</p>
 
             <div class="itinerary-form-dates">
                 <div>
@@ -193,8 +194,8 @@
 		<label for="editEventLocation"> Edit Event Location </label>
 		<input id="editEventLocation" type="text" maxlength="100" required>
 
-		<label for="editPrice"> Edit Price </label>
-		<input id="editPrice" type="float" required>
+		<label for="editPrice">Estimated price (optional)</label>
+		<input id="editPrice" type="number" min="0" max="99999999.99" step="0.01" placeholder="Leave blank if unknown">
 		<p id="editEventMessage" class="standard-user-message" role="alert"></p>
 	</form>
     </div>

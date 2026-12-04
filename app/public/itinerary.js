@@ -158,7 +158,7 @@ function showEventDetails(item) {
     document.getElementById("detailLocation").textContent = item.location || "Not set";
     let price = Number(item.total_price);
     document.getElementById("detailPrice").textContent = item.total_price == null || !Number.isFinite(price)
-        ? "Not set" : price.toLocaleString("en-US", { style: "currency", currency: "USD" });
+        ? "Not known yet" : price.toLocaleString("en-US", { style: "currency", currency: "USD" });
     document.getElementById("detailsModal").style.display = "flex";
     document.getElementById("closeDetailsModal").focus();
 	detailsModal.dataset.eventId = item.id;
@@ -168,7 +168,7 @@ function showEventDetails(item) {
 	document.getElementById("editEndDate").value = item.end_date || item.start_date;
 	document.getElementById("editStartTime").value = item.start_time || "";
 	document.getElementById("editEndTime").value = item.end_time || "";
-	document.getElementById("editPrice").value = item.total_price;
+	document.getElementById("editPrice").value = item.total_price ?? "";
 	document.getElementById("editEventLocation").value = item.location || "Not set";
 }
 
@@ -389,7 +389,9 @@ document.getElementById("eventForm").addEventListener("submit", function (event)
             tripId: tripId,
             eventName: document.getElementById("eventName").value.trim(),
             eventCategory: document.getElementById("eventCategory").value.trim(),
-            eventTotalPrice: Number(document.getElementById("eventTotalPrice").value),
+            eventTotalPrice: document.getElementById("eventTotalPrice").value === ""
+                ? null
+                : Number(document.getElementById("eventTotalPrice").value),
             eventStartDate: start,
             eventEndDate: end,
             eventStartTime: document.getElementById("eventStartTime").value,
@@ -520,7 +522,7 @@ saveChangesButton.addEventListener("click", function () {
 			startTime: document.getElementById("editStartTime").value,
 			endTime: document.getElementById("editEndTime").value,
 			eventLocation: eventLocation,
-			price: price
+			price: price === "" ? null : price
 		}),
 	}).then(function (response) {
 		return checkResponse(response, "Could not edit event");
