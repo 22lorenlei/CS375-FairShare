@@ -17,14 +17,12 @@ let accountDropdown = document.getElementById("account-dropdown");
 let usernameButton = document.getElementById("btn-username");
 let passwordButton = document.getElementById("btn-password");
 let paymentButton = document.getElementById("payment-preferences");
-let notificationButton = document.getElementById("notification-settings");
 let friendsButton = document.getElementById("friends");
 let mailButton = document.getElementById("mail");
 
 let usernamePanel = document.getElementById("show-username");
 let passwordPanel = document.getElementById("show-password");
 let paymentPanel = document.getElementById("show-payment-preferences");
-let notificationPanel = document.getElementById("show-notification-settings");
 let friendsPanel = document.getElementById("show-friends")
 let mailPanel = document.getElementById("show-mail");
 
@@ -32,6 +30,51 @@ let friendsTable = document.getElementById("current-friends-table");
 let friendsTableMessage = document.getElementById("friends-table-message");
 let incomingFriendsTable = document.getElementById("incoming-friends-table");
 let incomingFriendsTableMessage = document.getElementById("incoming-friends-table-message");
+
+let paymentForm = document.getElementById("payment-form");
+let cardName = document.getElementById("card-name");
+let cardNumber = document.getElementById("card-number");
+let cardExpiry = document.getElementById("card-expiry");
+let paymentMessage = document.getElementById("payment-message");
+let savedMethodsList = document.getElementById("saved-methods-list");
+
+paymentForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    paymentMessage.innerText = "";
+
+    let last4 = cardNumber.value.slice(-4);
+
+    let cardDiv = document.createElement("div");
+    cardDiv.className = "payment-card";
+
+    let infoDiv = document.createElement("div");
+    infoDiv.className = "payment-card-info";
+
+    let title = document.createElement("div");
+    title.className = "payment-card-title";
+    title.innerText = "Card •••• " + last4;
+
+    let sub = document.createElement("div");
+    sub.className = "payment-card-sub";
+    sub.innerText = cardName.value + " • Expires " + cardExpiry.value;
+
+    infoDiv.append(title, sub);
+
+    let removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "card-action-btn card-remove-btn";
+    removeBtn.innerText = "Remove";
+    removeBtn.addEventListener("click", () => {
+        cardDiv.remove();
+    });
+
+    cardDiv.append(infoDiv, removeBtn);
+    savedMethodsList.append(cardDiv);
+
+    paymentForm.reset();
+    paymentMessage.innerText = "Payment method added!";
+    paymentMessage.style.color = "green";
+});
 
 fetch("/navbar.html")
 .then(function (response) {
@@ -68,7 +111,6 @@ usernameButton.addEventListener("click", () => {
     usernamePanel.classList.toggle("hidden"); 
     passwordPanel.classList.add("hidden");
     paymentPanel.classList.add("hidden");
-    notificationPanel.classList.add("hidden");
     friendsPanel.classList.add("hidden");
     mailPanel.classList.add("hidden");
 });
@@ -76,7 +118,6 @@ passwordButton.addEventListener("click", () => {
     passwordPanel.classList.toggle("hidden"); 
     usernamePanel.classList.add("hidden");
     paymentPanel.classList.add("hidden");
-    notificationPanel.classList.add("hidden");
     friendsPanel.classList.add("hidden"); 
     mailPanel.classList.add("hidden");
 });
@@ -84,15 +125,6 @@ paymentButton.addEventListener("click", () => {
     paymentPanel.classList.toggle("hidden"); 
     usernamePanel.classList.add("hidden");
     passwordPanel.classList.add("hidden");
-    notificationPanel.classList.add("hidden");
-    friendsPanel.classList.add("hidden"); 
-    mailPanel.classList.add("hidden");
-});
-notificationButton.addEventListener("click", () => { 
-    notificationPanel.classList.toggle("hidden"); 
-    usernamePanel.classList.add("hidden");
-    passwordPanel.classList.add("hidden");
-    paymentPanel.classList.add("hidden");
     friendsPanel.classList.add("hidden"); 
     mailPanel.classList.add("hidden");
 });
@@ -101,7 +133,6 @@ friendsButton.addEventListener("click", () => {
     usernamePanel.classList.add("hidden");
     passwordPanel.classList.add("hidden");
     paymentPanel.classList.add("hidden");
-    notificationPanel.classList.add("hidden"); 
     mailPanel.classList.add("hidden");
 });
 mailButton.addEventListener("click", () => { 
@@ -109,7 +140,6 @@ mailButton.addEventListener("click", () => {
     usernamePanel.classList.add("hidden");
     passwordPanel.classList.add("hidden");
     paymentPanel.classList.add("hidden");
-    notificationPanel.classList.add("hidden"); 
     friendsPanel.classList.add("hidden"); 
 });
 

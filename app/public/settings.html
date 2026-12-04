@@ -24,7 +24,7 @@
                 </div>
 
                 <button id="payment-preferences" class="sidebar-btn" type="button">Payment Preferences</button>
-                <button id="notification-settings" class="sidebar-btn" type="button">Notification Settings</button>
+                
                 <button id="friends" class="sidebar-btn" type="button">Friends</button>
 		<button id="mail" class="sidebar-btn" type="button">Mail</button>
             </div>
@@ -63,12 +63,31 @@
 
                 <div id="show-payment-preferences" class="hidden">
                     <h2>Payment Preferences</h2>
-                    <p>To do later</p>
-                </div>
+                    <div id="saved-methods-list" class="saved-methods"></div>
 
-                <div id="show-notification-settings" class="hidden">
-                    <h2>Notification Settings</h2>
-                    <p>To do later</p>
+                    <h3 class="payment-subheading">Add New Card</h3>
+                    <form id="payment-form" class="settings-form">
+                        <label for="card-name">Name on Card</label>
+                        <input type="text" id="card-name" placeholder="John Doe" maxlength="60" required>
+
+                        <label for="card-number">Card Number</label>
+                        <input type="text" id="card-number" placeholder="1234 5678 9012 3456" pattern="^[0-9 ]+$" minlength="13" maxlength="19" required>
+
+                        <div class="card-row">
+                            <div class="card-field">
+                            <label for="card-expiry">Expiration (MM/YY)</label>
+                            <input type="text" id="card-expiry" placeholder="08/28" pattern="^(0[1-9]|1[0-2])\/\d{2}$" maxlength="5" required>
+                            </div>
+                            <div class="card-field">
+                                <label for="card-cvv">CVV</label>
+                                <input type="password" id="card-cvv" placeholder="•••" pattern="^\d{3,4}$" maxlength="4" required>
+                            </div>
+                        </div>
+
+                        <div id="payment-message" class="status-message"></div>
+                        <button type="submit" class="dark-button">Add Payment Method</button>
+                    </form>
+
                 </div>
 
                 <div id="show-friends" class="hidden">
