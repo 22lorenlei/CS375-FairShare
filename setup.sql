@@ -30,14 +30,14 @@ CREATE TABLE travel_groups (
 
 CREATE TABLE group_members (
     id SERIAL PRIMARY KEY,
-    group_id INTEGER NOT NULL REFERENCES travel_groups(id),
+    group_id INTEGER NOT NULL REFERENCES travel_groups(id) ON DELETE CASCADE,
     user_id INTEGER NOT NULL REFERENCES users(id),
     UNIQUE(group_id, user_id)
 );
 
 CREATE TABLE events (
 	id SERIAL PRIMARY KEY,
-    travel_groups_id INTEGER NOT NULL REFERENCES travel_groups(id),
+    travel_groups_id INTEGER NOT NULL REFERENCES travel_groups(id) ON DELETE CASCADE,
 	event_name VARCHAR(100),
 	category VARCHAR(100),
 	total_price FLOAT,
@@ -52,7 +52,7 @@ CREATE TABLE events (
 
 CREATE TABLE user_responsibility (
 	id SERIAL PRIMARY KEY,
-	travel_groups_id INTEGER NOT NULL REFERENCES travel_groups(id),
+	travel_groups_id INTEGER NOT NULL REFERENCES travel_groups(id) ON DELETE CASCADE,
 	trip_name VARCHAR(100),
 	cost_name VARCHAR(100),
 	category VARCHAR(100),
@@ -80,7 +80,7 @@ CREATE TABLE expenses (
 
 CREATE TABLE receipts (
     id SERIAL PRIMARY KEY,
-    group_id INTEGER NOT NULL REFERENCES travel_groups(id),
+    group_id INTEGER NOT NULL REFERENCES travel_groups(id) ON DELETE CASCADE,
     expense_id INTEGER UNIQUE NOT NULL REFERENCES expenses(id) ON DELETE CASCADE,
     title VARCHAR(150) NOT NULL,
     category VARCHAR(30) NOT NULL,

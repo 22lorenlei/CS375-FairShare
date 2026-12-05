@@ -429,6 +429,39 @@ submitEditTrip.addEventListener("click", function () {
 	});
 });
 
+deleteEditTrip.addEventListener("click", function () {
+	let tripId = editTripForm.dataset.tripId;
+	fetch("/deleteEditTrip", {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json"
+		},
+		body: JSON.stringify({
+			tripId: tripId
+		}),
+	}).then(function (response) {
+		checkSession(response);
+		if (!response.ok) {
+			return response.json().then(function (data) {
+				throw new Error(data.error || "Could not delete");
+			});
+		}
+		
+		return response.json();
+	}).then(function (body) {
+		editTripModal.style.display = "none";
+		editTripForm.reset();
+		loadTrips();
+
+		// Show success message
+		document.getElementById("successText").textContent = "Deleted successfully.";
+		document.getElementById("successMessage").style.display = "flex";
+		setTimeout(function () {
+		    document.getElementById("successMessage").style.display = "none";
+		}, 3000);
+
+	});
+});
 
 // Switch between active and past trips
 activeTab.addEventListener("click", function () {

@@ -2493,6 +2493,28 @@ app.post("/submitEditTrip", requireLogin, async (req, res) => {
 	}
 });
 
+app.post("/deleteEditTrip", requireLogin, async (req, res) => {
+	let tripId = req.body.tripId;
+
+	let deleteSql = `
+	DELETE FROM travel_groups
+	WHERE id=($1)
+	`;
+	let deleteValues = [tripId];
+
+	try {
+		await pool.query(deleteSql, deleteValues);
+		res.status(200).json({
+			message: "Deleted successfully"
+		});
+	} catch (error) {
+		console.log(error);
+		res.status(500).json({
+			message: "Database problem"
+		});
+	}
+});
+
 app.listen(port, hostname, () => {
     console.log(`Listening at http://${hostname}:${port}`);
 });
