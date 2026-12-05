@@ -133,6 +133,58 @@
     </div>
 </div>
 
+<div id="editTripModal" class="modal">
+
+    <div class="modal-content">
+
+        <button id="closeEditModal" class="close-button">
+            &times;
+        </button>
+
+        <h1>Edit Trip</h1>
+        <p class="subtitle">
+            Start planning your next adventure.
+        </p>
+
+        <form id="editTripForm">
+
+            <label for="editTripName">Trip Name</label>
+            <input id="editTripName" type="text"
+                   placeholder="e.g. Miami Trip"
+                   maxlength="100" required>
+
+            <label for="editDestination">Destination</label>
+            <input id="editDestination" type="text"
+                   placeholder="e.g. Miami, Florida"
+                   maxlength="200" required>
+
+            <label for="editStartDate">Start Date</label>
+            <input id="editStartDate" type="date" required>
+
+            <label for="editEndDate">End Date</label>
+            <input id="editEndDate" type="date" required>
+
+            <label for="editBudget">Starting Budget</label>
+            <input id="editBudget" type="number"
+                   placeholder="0.00"
+                   min="0" max="99999999.99"
+                   step="0.01" required>
+
+            <p id="editTripModalMessage"></p>
+
+            <button type="submit" id="editTrip"
+                    class="dark-button full-button">
+                Create Trip
+            </button>
+	    <button type="button" id="deleteTrip"
+		    class="dark-button full-button">
+		Delete Trip
+	    </button>
+        </form>
+
+    </div>
+</div>
+
 <!-- Success notification -->
 <div id="successMessage" class="success-message">
     <span id="successText"></span>

@@ -26,6 +26,11 @@ let editEventModal = document.getElementById("editEventModal");
 let closeEditEventModal = document.getElementById("closeEditEventModal");
 let editEventModalTable = document.getElementById("editEventModalTable");
 
+let editTripModal = document.getElementById("editTripModal");
+let editTripModalMessage = document.getElementById("editTripModalMessage");
+let closeEditTripModal = document.getElementById("closeEditModal");
+let editTripForm = document.getElementById("editTripForm");
+
 let selectedTripId = null;
 
 // Load navbar from separate HTML file
@@ -322,9 +327,21 @@ function displayTrips() {
             membersModal.style.display = "flex";
         });
 
+	let editTripsButton = document.createElement("button");
+	editTripsButton.className = "view-button";
+	editTripsButton.textContent = "Edit Trip";
+
+	editTripsButton.addEventListener("click", function () {
+	    selectedTripId = trip.id;
+	    editTripModalMessage.textContent = ":";
+	    editTripForm.reset();
+	    editTripModal.style.display = "flex";   
+	});
+
         buttons.appendChild(viewButton);
         buttons.appendChild(itineraryButton);
         buttons.appendChild(addMembersButton);
+	buttons.appendChild(editTripsButton);
 
         details.appendChild(title);
         details.appendChild(dates);
