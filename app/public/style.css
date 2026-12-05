@@ -754,3 +754,10 @@ form.standard-form {
 #detailsModal.editing #editModalForm {
   display: flex; /* or flex */
 }
+
+/* Edit Trip */
+.button-group {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
