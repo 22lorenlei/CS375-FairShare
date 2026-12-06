@@ -112,9 +112,12 @@
         <form id="membersForm">
 
             <label for="memberUsername">Username</label>
-            <input id="memberUsername" type="text"
+            <input list="autoFriends" id="memberUsername" type="text"
                    placeholder="Enter username"
                    maxlength="50" required>
+
+	    <datalist id="autoFriends">
+	    </datalist>
 
             <p class="field-note">
                 Enter the username of an existing user.

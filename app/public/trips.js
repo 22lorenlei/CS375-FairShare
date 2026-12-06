@@ -32,6 +32,7 @@ let closeEditTripModal = document.getElementById("closeEditModal");
 let editTripForm = document.getElementById("editTripForm");
 let submitEditTrip = document.getElementById("editTrip");
 let deleteEditTrip = document.getElementById("deleteTrip");
+let autoFriends = document.getElementById("autoFriends");
 
 let selectedTripId = null;
 
@@ -331,6 +332,7 @@ function displayTrips() {
             membersMessage.textContent = "";
             membersForm.reset();
             membersModal.style.display = "flex";
+	    autoPopulateFriends();
         });
 
 	let editTripsButton = document.createElement("button");
@@ -360,6 +362,27 @@ function displayTrips() {
 
         tripsDiv.appendChild(card);
     }
+}
+
+function autoPopulateFriends() {
+	fetch("/autoPopulateFriends")
+	.then(function (response) {
+		checkSession(response);
+		if (!response.ok) {
+			return response.json().then(function (data) {
+				throw new Error(data.error || "Could not load data");
+			});
+		}
+		return response.json();
+	}).then(function (body) {
+		let contents = body.contents;
+		autoFriends.textContent = "";
+		for (let [key, value] of Object.entries(contents)) {
+			let option = document.createElement("option");
+			option.value = value["username"];
+			autoFriends.append(option);	
+		}
+	})
 }
 
 function populateEditForm(tripId) {

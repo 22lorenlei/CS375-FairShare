@@ -30,6 +30,7 @@ let friendsTable = document.getElementById("current-friends-table");
 let friendsTableMessage = document.getElementById("friends-table-message");
 let incomingFriendsTable = document.getElementById("incoming-friends-table");
 let incomingFriendsTableMessage = document.getElementById("incoming-friends-table-message");
+let friendFeedback = document.getElementById("friendFeedback");
 
 let paymentForm = document.getElementById("payment-form");
 let cardName = document.getElementById("card-name");
@@ -256,8 +257,18 @@ friendsButton.addEventListener("click", (event) => {
 			for (let content of contents) {
 				let tr = document.createElement("tr");
 				let nameTd = document.createElement("td");
+				let deleteTd = document.createElement("td");
 				nameTd.textContent = content["username"];
+				let deleteDiv = document.createElement("div");
+				deleteDiv.style.textAlign = "right";
+				let deleteButton = document.createElement("button");
+				deleteButton.classList.add("dark-button");
+				deleteButton.classList.add("delete-button-friends");
+				deleteButton.textContent = "Delete";
+				deleteButton.dataset.id = content["id"];
+				deleteDiv.append(deleteButton);
 				tr.append(nameTd);
+				tr.append(deleteDiv);
 				friendsTable.append(tr);
 			}
 		} else {
@@ -376,6 +387,39 @@ function declineFriendRequest(id, row) {
 		} else {
 			incomingFriendsTableMessage.innerText = body.message;
 			incomingFriendsTableMessage.style.color = "red";
+		}
+	});
+};
+
+friendsTable.addEventListener("click", (event) => {
+	let deleteButton = event.target.closest(".delete-button-friends");
+	if (deleteButton) {
+		let id = deleteButton.dataset.id;
+		let row = deleteButton.closest("tr");
+		deleteFriend(id, row);
+	}
+});
+
+function deleteFriend(id, row) {
+	friendFeedback.textContent = "";
+
+	fetch("/account/deleteFriend", {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+		},
+		body: JSON.stringify({
+			id: id
+		})
+	}).then((response) => {
+		return response.json();
+	}).then((body) => {
+		console.log(body.message);
+		if (body.message === "Success") {
+			row.remove();
+		} else {
+			friendFeedback.textContent = body.message;
+			friendFeedback.style.color = "red";
 		}
 	});
 };

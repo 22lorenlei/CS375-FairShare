@@ -2526,10 +2526,6 @@ app.post("/deleteMember", requireLogin, async (req, res) => {
 	WHERE (group_id=($1) AND user_id=($2))
 	`;
 	let deleteValues = [tripId, deleteId];
-	console.log(deleteValues);
-
-	console.log("here");
-	console.log(deleteId, userId);
 
 	try {
 		await pool.query(deleteSql, deleteValues);
@@ -2543,6 +2539,80 @@ app.post("/deleteMember", requireLogin, async (req, res) => {
 			message: "Database problems"
 		});
 	}
+});
+
+app.post("/account/deleteFriend", requireLogin, async (req, res) => {
+  	let userId = req.session.user.id;
+	let deleteId = req.body.id;
+
+	let deleteSql = `
+	DELETE FROM
+	friends 
+	WHERE
+	(user1=($1) AND user2=($2))
+	`;
+	let deleteValues = [Number(userId), Number(deleteId)].sort();
+	console.log(deleteValues);
+
+	try {
+		await pool.query(deleteSql, deleteValues);
+		res.status(200).json({
+			message: "Success"
+		});
+	} catch (error) {
+		console.log(error);
+		res.status(500).json({
+			message: "Database problems"
+		});
+	}
+});
+
+app.get("/autoPopulateFriends", requireLogin, async (req, res) => {
+	let userId = req.session.user.id;
+	let getFriendsSql = `
+	SELECT CASE WHEN user1=($1) THEN user2 ELSE user1 END AS id
+	FROM friends WHERE ((user1=($1) OR user2=($1)) AND status='accepted')
+	`;
+	let getFriendsValues = [userId];
+
+	let friends = [];
+	try {
+		let result = await pool.query(getFriendsSql, getFriendsValues);
+		if (result.rowCount === 0) {
+			return res.status(200).json({
+				message: "Success",
+				contents: result.rows
+			});
+		}
+		let contents = result.rows;
+		for (let [key, value] of Object.entries(contents)) {
+			friends.push(value["id"]);
+		}
+
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+
+	let getFriendsInfoSql = `SELECT username FROM users WHERE id=ANY($1)`;
+	let getFriendsInfoValues = [friends];
+
+	try {
+		let result = await pool.query(getFriendsInfoSql, getFriendsInfoValues);
+		console.log(result.rows);
+		return res.status(200).json({
+			message: "Success",
+			contents: result.rows
+		});
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+
 });
 
 app.listen(port, hostname, () => {
