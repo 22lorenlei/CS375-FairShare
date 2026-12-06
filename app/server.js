@@ -2403,7 +2403,7 @@ async function saveReceipt(req, res) {
             client.release();
         }
     }
-}
+ }
 
 app.post("/trips/:tripId/receipts", requireLogin, requireTripMember, saveReceipt);
 app.put("/trips/:tripId/receipts/:receiptId", requireLogin, requireTripMember, saveReceipt);
@@ -2511,6 +2511,36 @@ app.post("/deleteEditTrip", requireLogin, async (req, res) => {
 		console.log(error);
 		res.status(500).json({
 			message: "Database problem"
+		});
+	}
+});
+
+app.post("/deleteMember", requireLogin, async (req, res) => {
+	let tripId = req.body.tripId;
+  	let userId = req.session.user.id;
+	let deleteId = req.body.memberId;
+
+	let deleteSql = `
+	DELETE FROM
+	group_members
+	WHERE (group_id=($1) AND user_id=($2))
+	`;
+	let deleteValues = [tripId, deleteId];
+	console.log(deleteValues);
+
+	console.log("here");
+	console.log(deleteId, userId);
+
+	try {
+		await pool.query(deleteSql, deleteValues);
+		res.status(200).json({
+			message: "Deleted successfully",
+			deleteSelf: Number(deleteId) === Number(userId)
+		});
+	} catch (error) {
+		console.log(error);
+		res.status(500).json({
+			message: "Database problems"
 		});
 	}
 });
