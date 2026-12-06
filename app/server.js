@@ -2403,7 +2403,7 @@ async function saveReceipt(req, res) {
             client.release();
         }
     }
-}
+ }
 
 app.post("/trips/:tripId/receipts", requireLogin, requireTripMember, saveReceipt);
 app.put("/trips/:tripId/receipts/:receiptId", requireLogin, requireTripMember, saveReceipt);
@@ -2430,6 +2430,189 @@ app.use((error, req, res, next) => {
     if (error.type === "entity.too.large") return res.status(413).json({ error: "Request is too large." });
     if (error.type === "entity.parse.failed") return res.status(400).json({ error: "Invalid request data." });
     next(error);
+});
+
+app.get("/populateEditForm", requireLogin, async (req, res) => {
+	let tripId = req.query.tripId;
+	console.log("TRIP ID", tripId);
+	let getDetailsSql = `
+		SELECT 
+		name,
+		destination,
+		start_date,
+		end_date,
+		starting_budget
+		FROM travel_groups WHERE id=($1)
+	`;
+
+	let values = [tripId];
+
+	try {
+		let result = await pool.query(getDetailsSql, values);
+		return res.status(200).json({
+			message: "Loaded trip details",
+			contents: result.rows
+		});
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "Database problems",
+		});
+	}
+});
+
+app.post("/submitEditTrip", requireLogin, async (req, res) => {
+	let tripId = req.body.tripId;
+	let name = req.body.name;
+	let destination = req.body.destination;
+	let startDate = req.body.startDate;
+	let endDate = req.body.endDate;
+	let budget = req.body.budget;
+
+	let updateSql = `
+	UPDATE travel_groups SET 
+	name=($1),
+	destination=($2),
+	start_date=($3),
+	end_date=($4),
+	starting_budget=($5)
+	WHERE id=($6)
+	`;
+	let updateValues = [name, destination, startDate, endDate, budget, tripId];
+
+	try {
+		await pool.query(updateSql, updateValues);
+		res.status(200).json({
+			message: "Edited successfullyy"
+		});
+	} catch (error) {
+		console.log(error);
+		res.status(500).json({
+			message: "Database problem"
+		});
+	}
+});
+
+app.post("/deleteEditTrip", requireLogin, async (req, res) => {
+	let tripId = req.body.tripId;
+
+	let deleteSql = `
+	DELETE FROM travel_groups
+	WHERE id=($1)
+	`;
+	let deleteValues = [tripId];
+
+	try {
+		await pool.query(deleteSql, deleteValues);
+		res.status(200).json({
+			message: "Deleted successfully"
+		});
+	} catch (error) {
+		console.log(error);
+		res.status(500).json({
+			message: "Database problem"
+		});
+	}
+});
+
+app.post("/deleteMember", requireLogin, async (req, res) => {
+	let tripId = req.body.tripId;
+  	let userId = req.session.user.id;
+	let deleteId = req.body.memberId;
+
+	let deleteSql = `
+	DELETE FROM
+	group_members
+	WHERE (group_id=($1) AND user_id=($2))
+	`;
+	let deleteValues = [tripId, deleteId];
+
+	try {
+		await pool.query(deleteSql, deleteValues);
+		res.status(200).json({
+			message: "Deleted successfully",
+			deleteSelf: Number(deleteId) === Number(userId)
+		});
+	} catch (error) {
+		console.log(error);
+		res.status(500).json({
+			message: "Database problems"
+		});
+	}
+});
+
+app.post("/account/deleteFriend", requireLogin, async (req, res) => {
+  	let userId = req.session.user.id;
+	let deleteId = req.body.id;
+
+	let deleteSql = `
+	DELETE FROM
+	friends 
+	WHERE
+	(user1=($1) AND user2=($2))
+	`;
+	let deleteValues = [Number(userId), Number(deleteId)].sort();
+	console.log(deleteValues);
+
+	try {
+		await pool.query(deleteSql, deleteValues);
+		res.status(200).json({
+			message: "Success"
+		});
+	} catch (error) {
+		console.log(error);
+		res.status(500).json({
+			message: "Database problems"
+		});
+	}
+});
+
+app.get("/autoPopulateFriends", requireLogin, async (req, res) => {
+	let userId = req.session.user.id;
+	let getFriendsSql = `
+	SELECT CASE WHEN user1=($1) THEN user2 ELSE user1 END AS id
+	FROM friends WHERE ((user1=($1) OR user2=($1)) AND status='accepted')
+	`;
+	let getFriendsValues = [userId];
+
+	let friends = [];
+	try {
+		let result = await pool.query(getFriendsSql, getFriendsValues);
+		if (result.rowCount === 0) {
+			return res.status(200).json({
+				message: "Success",
+				contents: result.rows
+			});
+		}
+		let contents = result.rows;
+		for (let [key, value] of Object.entries(contents)) {
+			friends.push(value["id"]);
+		}
+
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+
+	let getFriendsInfoSql = `SELECT username FROM users WHERE id=ANY($1)`;
+	let getFriendsInfoValues = [friends];
+
+	try {
+		let result = await pool.query(getFriendsInfoSql, getFriendsInfoValues);
+		console.log(result.rows);
+		return res.status(200).json({
+			message: "Success",
+			contents: result.rows
+		});
+	} catch (error) {
+		console.log(error);
+		return res.status(500).json({
+			message: "DB Problems"
+		});
+	}
+
 });
 
 app.listen(port, hostname, () => {

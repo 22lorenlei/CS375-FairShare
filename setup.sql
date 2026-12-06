@@ -25,19 +25,19 @@ CREATE TABLE travel_groups (
     start_date DATE,
     end_date DATE,
     starting_budget NUMERIC(10,2) DEFAULT 0,
-    created_by INTEGER NOT NULL REFERENCES users(id)
+    created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE 
 );
 
 CREATE TABLE group_members (
     id SERIAL PRIMARY KEY,
-    group_id INTEGER NOT NULL REFERENCES travel_groups(id),
-    user_id INTEGER NOT NULL REFERENCES users(id),
+    group_id INTEGER NOT NULL REFERENCES travel_groups(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     UNIQUE(group_id, user_id)
 );
 
 CREATE TABLE events (
 	id SERIAL PRIMARY KEY,
-    travel_groups_id INTEGER NOT NULL REFERENCES travel_groups(id),
+    travel_groups_id INTEGER NOT NULL REFERENCES travel_groups(id) ON DELETE CASCADE,
 	event_name VARCHAR(100),
 	category VARCHAR(100),
 	total_price FLOAT,
@@ -47,12 +47,12 @@ CREATE TABLE events (
 	end_time TIME,
 	location VARCHAR(100),
     expense_category VARCHAR(30),
-    paid_by INTEGER REFERENCES users(id)
+    paid_by INTEGER REFERENCES users(id) ON DELETE CASCADE
 );
 
 CREATE TABLE user_responsibility (
 	id SERIAL PRIMARY KEY,
-	travel_groups_id INTEGER NOT NULL REFERENCES travel_groups(id),
+	travel_groups_id INTEGER NOT NULL REFERENCES travel_groups(id) ON DELETE CASCADE,
 	trip_name VARCHAR(100),
 	cost_name VARCHAR(100),
 	category VARCHAR(100),
@@ -69,8 +69,8 @@ CREATE TABLE expenses (
     category VARCHAR(30) NOT NULL,
     amount NUMERIC(10,2),
     expense_date DATE,
-    paid_by INTEGER REFERENCES users(id),
-    created_by INTEGER NOT NULL REFERENCES users(id),
+    paid_by INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     CONSTRAINT expenses_valid_details CHECK (
         (event_id IS NULL AND amount IS NOT NULL AND amount > 0
             AND expense_date IS NOT NULL AND paid_by IS NOT NULL)
@@ -80,13 +80,13 @@ CREATE TABLE expenses (
 
 CREATE TABLE receipts (
     id SERIAL PRIMARY KEY,
-    group_id INTEGER NOT NULL REFERENCES travel_groups(id),
+    group_id INTEGER NOT NULL REFERENCES travel_groups(id) ON DELETE CASCADE,
     expense_id INTEGER UNIQUE NOT NULL REFERENCES expenses(id) ON DELETE CASCADE,
     title VARCHAR(150) NOT NULL,
     category VARCHAR(30) NOT NULL,
     receipt_date DATE NOT NULL,
-    paid_by INTEGER NOT NULL REFERENCES users(id),
-    created_by INTEGER NOT NULL REFERENCES users(id),
+    paid_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     total NUMERIC(10,2) NOT NULL CHECK (total > 0),
     items JSONB NOT NULL,
     breakdown JSONB NOT NULL,

@@ -1,8 +1,8 @@
 let membersTable = document.getElementById("membersTable"); 
 let tripId = Number(new URLSearchParams(window.location.search).get("tripId"));
 let inviteMembersButton = document.getElementById("inviteMembersButton");
-
-console.log("Getting this trip id:", tripId);
+let feedbackDiv = document.getElementById("feedbackDiv");
+let closeFeedback = document.getElementById("closeFeedback");
 
 function checkResponse(response, message) {                                     
     if (response.status === 401) {
@@ -44,7 +44,6 @@ function loadNavbar() {
 }
 
 function populateMembersTable() {
-	console.log(tripId);
 	fetch("/populateMembers", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
@@ -61,14 +60,64 @@ function populateMembersTable() {
 			console.log(content);
 			let tr = document.createElement("tr");
 			let tdName = document.createElement("td");
+			let tdDelete = document.createElement("td");
+			let deleteButton = document.createElement("button");
+			let deleteDiv = document.createElement("div");
+			deleteDiv.style.textAlign = "right";
+			deleteButton.className = "view-button delete-member";
+			deleteButton.textContent = "Delete";
+			deleteButton.dataset.id = content["id"];
+			deleteDiv.append(deleteButton);
 			tdName.textContent = content.username;
+			tdDelete.append(deleteDiv);
 			tr.append(tdName);
+			tr.append(tdDelete);
 			membersTable.append(tr);
 		}
 	}).catch(function (error) {
 		console.log(error);
 	});
 }
+
+membersTable.addEventListener("click", function () {
+	let deleteButton = event.target.closest(".delete-member");	
+	if (deleteButton) {
+		let id = deleteButton.dataset.id;
+		let row = deleteButton.closest("tr");
+		deleteMember(id, row);
+	}
+});
+
+function deleteMember(id, row) {
+	fetch("/deleteMember", {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json"
+		},
+		body: JSON.stringify({
+			tripId: tripId,
+			memberId: id
+		}),
+	}).then(function (response) {
+		return checkResponse(response, "Could not delete member");
+	}).then(function (body) {
+		let deleteSelf = body.deleteSelf;
+		row.remove();
+		if (deleteSelf) {
+			document.getElementById("feedbackText").textContent = "You deleted yourself. Going back to home page";
+			document.getElementById("feedbackDiv").style.display = "flex";
+			setTimeout(function () {
+			    document.getElementById("feedbackDiv").style.display = "none";
+			    document.getElementById("tripPage").click();
+			}, 3000);
+		}
+	});
+}
+
+closeFeedback.addEventListener("click", function () {
+	feedbackDiv.style.display = "none";
+});
+
 
 loadNavbar();
 loadTripNavigation("members");

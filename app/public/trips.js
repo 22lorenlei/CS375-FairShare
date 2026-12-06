@@ -26,6 +26,14 @@ let editEventModal = document.getElementById("editEventModal");
 let closeEditEventModal = document.getElementById("closeEditEventModal");
 let editEventModalTable = document.getElementById("editEventModalTable");
 
+let editTripModal = document.getElementById("editTripModal");
+let editTripModalMessage = document.getElementById("editTripModalMessage");
+let closeEditTripModal = document.getElementById("closeEditModal");
+let editTripForm = document.getElementById("editTripForm");
+let submitEditTrip = document.getElementById("editTrip");
+let deleteEditTrip = document.getElementById("deleteTrip");
+let autoFriends = document.getElementById("autoFriends");
+
 let selectedTripId = null;
 
 // Load navbar from separate HTML file
@@ -89,6 +97,10 @@ openButton.addEventListener("click", function () {
 // Close create trip modal
 closeButton.addEventListener("click", function () {
     tripModal.style.display = "none";
+});
+
+closeEditTripModal.addEventListener("click", function () {
+    editTripModal.style.display = "none";
 });
 
 // Close create trip modal
@@ -320,11 +332,26 @@ function displayTrips() {
             membersMessage.textContent = "";
             membersForm.reset();
             membersModal.style.display = "flex";
+	    autoPopulateFriends();
         });
+
+	let editTripsButton = document.createElement("button");
+	editTripsButton.className = "view-button";
+	editTripsButton.textContent = "Edit Trip";
+
+	editTripsButton.addEventListener("click", function () {
+	    selectedTripId = trip.id;
+	    populateEditForm(selectedTripId);
+	    editTripModalMessage.textContent = "";
+	    editTripForm.reset();
+	    editTripModal.style.display = "flex";   
+	    editTripForm.dataset.tripId = selectedTripId;
+	});
 
         buttons.appendChild(viewButton);
         buttons.appendChild(itineraryButton);
         buttons.appendChild(addMembersButton);
+	buttons.appendChild(editTripsButton);
 
         details.appendChild(title);
         details.appendChild(dates);
@@ -336,6 +363,128 @@ function displayTrips() {
         tripsDiv.appendChild(card);
     }
 }
+
+function autoPopulateFriends() {
+	fetch("/autoPopulateFriends")
+	.then(function (response) {
+		checkSession(response);
+		if (!response.ok) {
+			return response.json().then(function (data) {
+				throw new Error(data.error || "Could not load data");
+			});
+		}
+		return response.json();
+	}).then(function (body) {
+		let contents = body.contents;
+		autoFriends.textContent = "";
+		for (let [key, value] of Object.entries(contents)) {
+			let option = document.createElement("option");
+			option.value = value["username"];
+			autoFriends.append(option);	
+		}
+	})
+}
+
+function populateEditForm(tripId) {
+	let route = "/populateEditForm?tripId=" + tripId
+	fetch(route)
+	.then(function (response) {
+		checkSession(response);
+		if (!response.ok) {
+			return response.json().then(function (data) {
+				throw new Error(data.error || "Could not load data");
+			});
+		}
+		return response.json();
+	}).then(function (body) {
+		let contents = body.contents[0];
+		let name = contents.name;
+		let destination = contents.destination;
+		let startDate = contents.start_date;
+		let endDate = contents.end_date;
+
+		let budget = contents.starting_budget;
+
+		document.getElementById("editTripName").value = name;
+		document.getElementById("editDestination").value = destination;
+		document.getElementById("editStartDate").value = startDate.slice(0, 10);
+		document.getElementById("editEndDate").value = endDate.slice(0, 10);
+		document.getElementById("editBudget").value = budget;
+	})
+}
+
+submitEditTrip.addEventListener("click", function () {
+	let tripId = editTripForm.dataset.tripId;
+	fetch("/submitEditTrip", {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json"
+		},
+		body: JSON.stringify({
+			tripId: tripId,
+			name: document.getElementById("editTripName").value,
+			destination: document.getElementById("editDestination").value,
+			startDate: document.getElementById("editStartDate").value,
+			endDate: document.getElementById("editEndDate").value,
+			budget: document.getElementById("editBudget").value
+		}),
+	}).then(function (response) {
+		checkSession(response);
+		if (!response.ok) {
+			return response.json().then(function (data) {
+				throw new Error(data.error || "Could not submit edits");
+			});
+		}
+		
+		return response.json();
+	}).then(function (body) {
+		editTripModal.style.display = "none";
+		editTripForm.reset();
+		loadTrips();
+
+		// Show success message
+		document.getElementById("successText").textContent = "Trip edited successfully.";
+		document.getElementById("successMessage").style.display = "flex";
+		setTimeout(function () {
+		    document.getElementById("successMessage").style.display = "none";
+		}, 3000);
+
+	});
+});
+
+deleteEditTrip.addEventListener("click", function () {
+	let tripId = editTripForm.dataset.tripId;
+	fetch("/deleteEditTrip", {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json"
+		},
+		body: JSON.stringify({
+			tripId: tripId
+		}),
+	}).then(function (response) {
+		checkSession(response);
+		if (!response.ok) {
+			return response.json().then(function (data) {
+				throw new Error(data.error || "Could not delete");
+			});
+		}
+		
+		return response.json();
+	}).then(function (body) {
+		editTripModal.style.display = "none";
+		editTripForm.reset();
+		loadTrips();
+
+		// Show success message
+		document.getElementById("successText").textContent = "Deleted successfully.";
+		document.getElementById("successMessage").style.display = "flex";
+		setTimeout(function () {
+		    document.getElementById("successMessage").style.display = "none";
+		}, 3000);
+
+	});
+});
 
 // Switch between active and past trips
 activeTab.addEventListener("click", function () {
