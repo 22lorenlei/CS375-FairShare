@@ -6,13 +6,14 @@
     <title>FairShare - Dashboard</title>
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="dashboard.css" />
-  </head>
-  <body class="dashboard-page">
+      <link rel="stylesheet" href="theme.css">
+</head>
+  <body class="dashboard-page" data-page="dashboard">
     <div id="navbar"></div>
     <main class="container">
-      <div class="page-heading">
+      <div class="page-heading dashboard-hero">
         <div>
-          <p class="dashboard-eyebrow">YOUR TRAVEL AT A GLANCE</p>
+          <p class="dashboard-eyebrow">GOOD COMPANY. GREAT PLANS.</p>
           <h1 id="welcome">Dashboard</h1>
           <p>Your trips, shared costs, and who owes what.</p>
         </div>
@@ -47,35 +48,30 @@
             <span>Net shared-cost balances</span>
           </div>
         </section>
-        <section class="dashboard-section" aria-labelledby="balances-title">
-          <div class="dashboard-section-heading">
-            <h2 id="balances-title">Who owes what</h2>
-            <span>Across all your trips</span>
-          </div>
-          <p class="dashboard-note">
-            Receipts use their itemized splits. Other expenses are shared equally
-            among current trip members, including the payer. Amounts between you
-            and each person are offset across trips. Repayments are not tracked.
-          </p>
-          <p id="unassigned-expenses" class="dashboard-note" hidden></p>
-          <div class="dashboard-balances">
-            <div class="dashboard-panel">
-              <h3>You owe</h3>
-              <div id="owe-list"></div>
+        <div class="dashboard-workspace">
+          <section class="dashboard-section dashboard-trip-section" aria-labelledby="trips-title">
+            <div class="dashboard-section-heading">
+              <div><p class="section-kicker">WHAT’S NEXT</p><h2 id="trips-title">Your trips</h2></div>
+              <a href="trips.html">View My Trips</a>
             </div>
-            <div class="dashboard-panel">
-              <h3>People owe you</h3>
-              <div id="owed-list"></div>
+            <div id="dashboard-trips" class="dashboard-trips"></div>
+          </section>
+          <section class="dashboard-section dashboard-balance-section" aria-labelledby="balances-title">
+            <div class="dashboard-section-heading">
+              <div><p class="section-kicker">KEEP IT FAIR</p><h2 id="balances-title">Your balances</h2></div>
             </div>
-          </div>
-        </section>
-        <section class="dashboard-section" aria-labelledby="trips-title">
-          <div class="dashboard-section-heading">
-            <h2 id="trips-title">Your trips</h2>
-            <a href="trips.html">View My Trips</a>
-          </div>
-          <div id="dashboard-trips" class="dashboard-trips"></div>
-        </section>
+            <p class="dashboard-note">Who owes what, across all your trips.</p>
+            <p id="unassigned-expenses" class="dashboard-note" hidden></p>
+            <div class="dashboard-balances">
+              <div class="dashboard-panel"><h3>You owe</h3><div id="owe-list"></div></div>
+              <div class="dashboard-panel"><h3>People owe you</h3><div id="owed-list"></div></div>
+            </div>
+            <details class="dashboard-explainer">
+              <summary>How are balances calculated?</summary>
+              <p class="dashboard-note">Receipts use their itemized splits. Other expenses are shared equally among current trip members, including the payer. Amounts between you and each person are offset across trips. Repayments are not tracked.</p>
+            </details>
+          </section>
+        </div>
       </div>
     </main>
     <script src="dashboard.js"></script>
