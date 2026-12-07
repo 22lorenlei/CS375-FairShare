@@ -2628,25 +2628,44 @@ app.post("/submitEditTrip", requireLogin, async (req, res) => {
 });
 
 app.post("/deleteEditTrip", requireLogin, async (req, res) => {
-	let tripId = req.body.tripId;
+    let tripId = Number(req.body.tripId);
+    if (!Number.isSafeInteger(tripId) || tripId < 1) {
+        return res.status(400).json({ message: "Invalid trip." });
+    }
 
-	let deleteSql = `
-	DELETE FROM travel_groups
-	WHERE id=($1)
-	`;
-	let deleteValues = [tripId];
+    let client;
+    try {
+        client = await pool.connect();
+        await client.query("BEGIN");
+        let trip = await client.query(
+            "SELECT created_by FROM travel_groups WHERE id=$1 FOR UPDATE",
+            [tripId]
+        );
+        if (!trip.rows.length) {
+            await client.query("ROLLBACK");
+            return res.status(404).json({ message: "Trip not found." });
+        }
+        if (trip.rows[0].created_by !== req.session.user.id) {
+            await client.query("ROLLBACK");
+            return res.status(403).json({ message: "Only the trip creator can delete this trip." });
+        }
 
-	try {
-		await pool.query(deleteSql, deleteValues);
-		res.status(200).json({
-			message: "Deleted successfully"
-		});
-	} catch (error) {
-		console.log(error);
-		res.status(500).json({
-			message: "Database problem"
-		});
-	}
+        // Remove dependent records first, including databases created before cascade rules.
+        await client.query("DELETE FROM receipts WHERE group_id=$1", [tripId]);
+        await client.query("DELETE FROM expenses WHERE group_id=$1", [tripId]);
+        await client.query("DELETE FROM user_responsibility WHERE travel_groups_id=$1", [tripId]);
+        await client.query("DELETE FROM events WHERE travel_groups_id=$1", [tripId]);
+        await client.query("DELETE FROM group_members WHERE group_id=$1", [tripId]);
+        await client.query("DELETE FROM travel_groups WHERE id=$1", [tripId]);
+        await client.query("COMMIT");
+        res.status(200).json({ message: "Deleted successfully" });
+    } catch (error) {
+        if (client) await client.query("ROLLBACK");
+        console.error(error);
+        res.status(500).json({ message: "Could not delete trip." });
+    } finally {
+        if (client) client.release();
+    }
 });
 
 app.post("/deleteMember", requireLogin, async (req, res) => {
