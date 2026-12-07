@@ -147,7 +147,9 @@ function renderExpenses() {
         button.addEventListener("click", async function () {
             let prompt = 'Delete "' + expense.description + '"? This cannot be undone.';
             if (expense.source === "event") {
-                prompt += " This also removes the event from the itinerary.";
+                prompt += expense.is_linked_flight
+                    ? " This also removes both outbound and return flights from the itinerary."
+                    : " This also removes the event from the itinerary.";
             }
             if (!window.confirm(prompt)) {
                 return;
@@ -158,8 +160,7 @@ function renderExpenses() {
                 let resource = expense.source === "event" ? "event-expenses" : "expenses";
                 let id = expense.source === "event" ? expense.event_id : expense.id;
                 await request("/trips/" + tripId + "/" + resource + "/" + id, { method: "DELETE" });
-                expenses = expenses.filter(function (item) { return item.source !== expense.source || item.id !== expense.id; });
-                renderExpenses();
+                await loadExpenses();
             } catch (error) {
                 pageMessage.textContent = error.message;
                 button.disabled = false;
