@@ -120,36 +120,83 @@ app.get("/api/dashboard", requireLogin, (req, res) => {
         WHERE gm.group_id IN (SELECT group_id FROM group_members WHERE user_id=$1)
     `;
 
+  // Receipt expenses retain their itemized splits; all other expenses split equally.
+  let expenseQuery = `
+        SELECT e.id, e.group_id, t.name AS trip_name, e.paid_by, u.username AS payer,
+            ROUND(e.amount * 100) AS amount_cents,
+            ARRAY(SELECT user_id FROM group_members WHERE group_id=e.group_id ORDER BY user_id) AS member_ids
+        FROM expenses e
+        JOIN travel_groups t ON t.id=e.group_id
+        LEFT JOIN users u ON u.id=e.paid_by
+        WHERE e.group_id IN (SELECT group_id FROM group_members WHERE user_id=$1)
+          AND NOT EXISTS (SELECT 1 FROM receipts WHERE expense_id=e.id)
+        ORDER BY e.id
+    `;
+
   Promise.all([
     pool.query(tripQuery, [userId]),
     pool.query(receiptQuery, [userId]),
     pool.query(memberQuery, [userId]),
+    pool.query(expenseQuery, [userId]),
   ])
     .then((results) => {
       let trips = results[0].rows;
       let receipts = results[1].rows;
       let members = results[2].rows;
       let balances = [];
+      let costs = receipts.map(function (receipt) {
+        return { ...receipt, source: "receipt" };
+      });
+      let unassignedExpenses = 0;
+
+      for (let expense of results[3].rows) {
+        if (expense.amount_cents === null || (expense.paid_by === null && Number(expense.amount_cents) > 0)) {
+          unassignedExpenses++;
+          continue;
+        }
+        let total = Number(expense.amount_cents);
+        let memberIds = expense.member_ids;
+        if (total <= 0 || !memberIds.length) {
+          continue;
+        }
+        let share = Math.floor(total / memberIds.length);
+        let remainder = total % memberIds.length;
+        costs.push({
+          ...expense,
+          source: "expense",
+          breakdown: {
+            shares: memberIds.map(function (id, index) {
+              return {
+                userId: id,
+                totalCents: share + (index < remainder ? 1 : 0)
+              };
+            })
+          }
+        });
+      }
 
       for (let i = 0; i < trips.length; i++) {
         trips[i].budget_cents = Number(trips[i].budget_cents);
         trips[i].cost_cents = Number(trips[i].cost_cents);
       }
 
-      for (let i = 0; i < receipts.length; i++) {
-        let receipt = receipts[i];
-        let shares = receipt.breakdown.shares || [];
+      for (let i = 0; i < costs.length; i++) {
+        let cost = costs[i];
+        let shares = cost.breakdown.shares || [];
         for (let j = 0; j < shares.length; j++) {
           let share = shares[j];
+          if (!Number.isSafeInteger(share.totalCents) || share.totalCents <= 0) {
+            continue;
+          }
           let personId;
           let amount;
           // If you paid, other people's shares are owed to you.
           // If someone else paid, your share is what you owe them.
-          if (receipt.paid_by === userId && share.userId !== userId) {
+          if (cost.paid_by === userId && share.userId !== userId) {
             personId = share.userId;
             amount = share.totalCents;
-          } else if (receipt.paid_by !== userId && share.userId === userId) {
-            personId = receipt.paid_by;
+          } else if (cost.paid_by !== userId && share.userId === userId) {
+            personId = cost.paid_by;
             amount = -share.totalCents;
           } else {
             continue;
@@ -163,8 +210,8 @@ app.get("/api/dashboard", requireLogin, (req, res) => {
           }
           if (!balance) {
             let username = "Trip member";
-            if (personId === receipt.paid_by) {
-              username = receipt.payer;
+            if (personId === cost.paid_by) {
+              username = cost.payer;
             }
             for (let k = 0; k < members.length; k++) {
               if (members[k].id === personId) {
@@ -182,14 +229,18 @@ app.get("/api/dashboard", requireLogin, (req, res) => {
           balance.amount_cents += amount;
           let listed = false;
           for (let k = 0; k < balance.trips.length; k++) {
-            if (balance.trips[k].id === receipt.group_id) {
+            if (balance.trips[k].id === cost.group_id) {
               listed = true;
+              if (!balance.trips[k].sources.includes(cost.source)) {
+                balance.trips[k].sources.push(cost.source);
+              }
             }
           }
           if (!listed) {
             balance.trips.push({
-              id: receipt.group_id,
-              name: receipt.trip_name,
+              id: cost.group_id,
+              name: cost.trip_name,
+              sources: [cost.source],
             });
           }
         }
@@ -210,6 +261,7 @@ app.get("/api/dashboard", requireLogin, (req, res) => {
         balances: balances,
         you_owe_cents: youOwe,
         owed_to_you_cents: owedToYou,
+        unassigned_expense_count: unassignedExpenses,
       });
     })
     .catch((error) => {
@@ -872,6 +924,13 @@ async function saveEventWithExpense(sql, values, existingClient = null) {
         });
 
         if (eventIds.length) {
+            // A receipt owns the actual cost once it is attached to an event.
+            await client.query(
+                `UPDATE events e SET total_price=r.total, paid_by=r.paid_by, expense_category=r.category
+                 FROM expenses x JOIN receipts r ON r.expense_id=x.id
+                 WHERE x.event_id=e.id AND e.id=ANY($1::int[])`,
+                [eventIds]
+            );
             await client.query(
                 `INSERT INTO expenses
                     (event_id, group_id, description, category, amount, expense_date, paid_by, created_by)
@@ -891,11 +950,12 @@ async function saveEventWithExpense(sql, values, existingClient = null) {
                     category = EXCLUDED.category,
                     amount = EXCLUDED.amount,
                     expense_date = EXCLUDED.expense_date,
-                    paid_by = EXCLUDED.paid_by`,
+                    paid_by = EXCLUDED.paid_by
+                 WHERE NOT EXISTS (SELECT 1 FROM receipts WHERE expense_id=expenses.id)`,
                 [eventIds]
             );
             await client.query(
-                `DELETE FROM expenses WHERE event_id IN
+                `DELETE FROM expenses WHERE NOT EXISTS (SELECT 1 FROM receipts WHERE expense_id=expenses.id) AND event_id IN
                  (SELECT id FROM events WHERE id = ANY($1::int[])
                   AND (category IS NULL OR LOWER(category) NOT IN ('flight','hotel','excursion','activity','activities')))`,
                 [eventIds]
@@ -1294,6 +1354,7 @@ let tripExpenseQuery = `
     SELECT expenses.id, expenses.event_id,
         expenses.description,
         (LOWER(events.category) = 'flight' AND events.event_name LIKE '% Outbound: %') AS is_total_fare,
+        (events.flight_group_id IS NOT NULL) AS is_linked_flight,
         expenses.category, expenses.amount,
         TO_CHAR(expenses.expense_date, 'YYYY-MM-DD') AS expense_date,
         COALESCE(users.username, 'Not recorded') AS paid_by_username, expenses.paid_by,
@@ -1481,13 +1542,13 @@ app.post("/api/trips/:tripId/flights", requireLogin, requireTripMember, async (r
     // Save both flight legs and their API times together; charge the fare once.
     let sql = `
         INSERT INTO events
-            (travel_groups_id, event_name, category, total_price, start_date, end_date, location, start_time, end_time)
-        SELECT id, $2::text, 'Flight', $3::float, $7::date, $8::date, $4::text, $9::time, $10::time
+            (travel_groups_id, event_name, category, total_price, start_date, end_date, location, start_time, end_time, flight_group_id)
+        SELECT id, $2::text, 'Flight', $3::float, $7::date, $8::date, $4::text, $9::time, $10::time, $15::uuid
         FROM travel_groups
         WHERE id=$1 AND $7::date BETWEEN start_date AND end_date
           AND ($5::text IS NULL OR $11::date BETWEEN start_date AND end_date)
         UNION ALL
-        SELECT id, $5::text, 'Flight', 0, $11::date, $12::date, $6::text, $13::time, $14::time
+        SELECT id, $5::text, 'Flight', 0, $11::date, $12::date, $6::text, $13::time, $14::time, $15::uuid
         FROM travel_groups
         WHERE id=$1 AND $7::date BETWEEN start_date AND end_date
           AND $11::date BETWEEN start_date AND end_date AND $5::text IS NOT NULL
@@ -1527,7 +1588,7 @@ app.post("/api/trips/:tripId/flights", requireLogin, requireTripMember, async (r
             await client.query("COMMIT");
             return res.json({ message: "Event added successfully", alreadyAdded: true });
         }
-        let result = await saveEventWithExpense(sql, values, client);
+        let result = await saveEventWithExpense(sql, [...values, returnName ? crypto.randomUUID() : null], client);
         if (result.rowCount === 0) {
             await client.query("ROLLBACK");
             return res.status(400).json({ error: "Flight departure dates must fall within the trip dates." });
@@ -2172,8 +2233,16 @@ app.delete("/trips/:tripId/event-expenses/:eventId", requireLogin, requireTripMe
     }
     try {
         let result = await pool.query(
-            `DELETE FROM events WHERE id=$1 AND travel_groups_id=$2
-             AND LOWER(category) IN ('flight','hotel','excursion','activity','activities') RETURNING id`,
+            `WITH selected AS (
+                SELECT id, flight_group_id FROM events
+                WHERE id=$1 AND travel_groups_id=$2
+                  AND LOWER(category) IN ('flight','hotel','excursion','activity','activities')
+             )
+             DELETE FROM events USING selected
+             WHERE events.travel_groups_id=$2
+               AND (events.id=selected.id OR
+                    (LOWER(events.category)='flight' AND events.flight_group_id=selected.flight_group_id))
+             RETURNING events.id`,
             [id, req.params.tripId]
         );
         if (!result.rows.length) {
@@ -2250,6 +2319,24 @@ function receiptPhoto(photo) {
     return { bytes: bytes, mime: match[1] };
 }
 
+// All event categories can be connected to a receipt; each event has one receipt.
+app.get("/trips/:tripId/receipt-events", requireLogin, requireTripMember, async (req, res) => {
+    try {
+        let result = await pool.query(
+            `SELECT e.id, e.event_name, e.category, e.expense_category, e.paid_by,
+                    TO_CHAR(e.start_date, 'YYYY-MM-DD') AS date, r.id AS receipt_id
+             FROM events e
+             LEFT JOIN expenses x ON x.event_id=e.id
+             LEFT JOIN receipts r ON r.expense_id=x.id
+             WHERE e.travel_groups_id=$1 ORDER BY e.start_date, e.id`,
+            [req.params.tripId]
+        );
+        res.json({ events: result.rows });
+    } catch (error) {
+        res.status(500).json({ error: "Could not load itinerary events." });
+    }
+});
+
 app.get("/trips/:tripId/receipts", requireLogin, requireTripMember, async (req, res) => {
     try {
         let result = await pool.query(
@@ -2290,7 +2377,7 @@ app.get("/trips/:tripId/receipts/:receiptId/photo", requireLogin, requireTripMem
 app.get("/trips/:tripId/receipts/:receiptId", requireLogin, requireTripMember, async (req, res) => {
     try {
         let result = await pool.query(
-            `SELECT id, expense_id, title, category, TO_CHAR(receipt_date, 'YYYY-MM-DD') AS date,
+            `SELECT id, expense_id, (SELECT event_id FROM expenses WHERE expenses.id=receipts.expense_id) AS event_id, title, category, TO_CHAR(receipt_date, 'YYYY-MM-DD') AS date,
                     paid_by, created_by, items, breakdown, (photo IS NOT NULL) AS has_photo
              FROM receipts WHERE id = $1 AND group_id = $2`,
             [getReceiptId(req), req.params.tripId]
@@ -2340,9 +2427,14 @@ async function saveReceipt(req, res) {
 
         let total = (data.totalCents / 100).toFixed(2);
         let expenseId;
+        let eventId = req.body.eventId == null || req.body.eventId === "" ? null : Number(req.body.eventId);
+        if (eventId !== null && (!Number.isSafeInteger(eventId) || eventId < 1)) {
+            await client.query("ROLLBACK");
+            return res.status(400).json({ error: "Select a valid itinerary event." });
+        }
         if (id) {
             let existing = await client.query(
-                "SELECT expense_id, created_by FROM receipts WHERE id = $1 AND group_id = $2 FOR UPDATE",
+                "SELECT expense_id, created_by, (SELECT event_id FROM expenses WHERE expenses.id=receipts.expense_id) AS event_id FROM receipts WHERE id = $1 AND group_id = $2 FOR UPDATE",
                 [id, req.params.tripId]
             );
             if (!existing.rows.length || existing.rows[0].created_by !== req.session.user.id) {
@@ -2350,15 +2442,51 @@ async function saveReceipt(req, res) {
                 return res.status(403).json({ error: "Only the receipt creator can edit it." });
             }
             expenseId = existing.rows[0].expense_id;
+            // Keep an existing receipt attached to its original event.
+            eventId = existing.rows[0].event_id;
             await client.query(
                 "UPDATE expenses SET description=$1, category=$2, amount=$3, expense_date=$4, paid_by=$5 WHERE id=$6",
                 [data.title, data.category, total, data.date, data.paidBy, expenseId]
             );
-        } else {
+        } else if (!eventId) {
             let expense = await client.query(
                 `INSERT INTO expenses(group_id, description, category, amount, expense_date, paid_by, created_by)
                  VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
                 [req.params.tripId, data.title, data.category, total, data.date, data.paidBy, req.session.user.id]
+            );
+            expenseId = expense.rows[0].id;
+        }
+
+        if (eventId) {
+            let event = await client.query(
+                "SELECT id FROM events WHERE id=$1 AND travel_groups_id=$2 FOR UPDATE",
+                [eventId, req.params.tripId]
+            );
+            if (!event.rows.length) {
+                await client.query("ROLLBACK");
+                return res.status(400).json({ error: "The event must belong to this trip." });
+            }
+            let linked = await client.query(
+                `SELECT r.id FROM receipts r JOIN expenses x ON x.id=r.expense_id
+                 WHERE x.event_id=$1 AND ($2::int IS NULL OR r.id<>$2)`,
+                [eventId, id]
+            );
+            if (linked.rows.length) {
+                await client.query("ROLLBACK");
+                return res.status(409).json({ error: "This event already has a receipt. Edit that receipt instead." });
+            }
+            await client.query(
+                "UPDATE events SET total_price=$1, paid_by=$2, expense_category=$3 WHERE id=$4",
+                [total, data.paidBy, data.category, eventId]
+            );
+            let expense = await client.query(
+                `INSERT INTO expenses(event_id,group_id,description,category,amount,expense_date,paid_by,created_by)
+                 VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+                 ON CONFLICT(event_id) DO UPDATE SET description=EXCLUDED.description,
+                     category=EXCLUDED.category, amount=EXCLUDED.amount,
+                     expense_date=EXCLUDED.expense_date, paid_by=EXCLUDED.paid_by
+                 RETURNING id`,
+                [eventId, req.params.tripId, data.title, data.category, total, data.date, data.paidBy, req.session.user.id]
             );
             expenseId = expense.rows[0].id;
         }
@@ -2412,8 +2540,14 @@ app.delete("/trips/:tripId/receipts/:receiptId", requireLogin, requireTripMember
     try {
         // The foreign key removes the receipt when its linked expense is deleted.
         let result = await pool.query(
-            `DELETE FROM expenses WHERE id IN
-             (SELECT expense_id FROM receipts WHERE id=$1 AND group_id=$2 AND created_by=$3) RETURNING id`,
+            `WITH target AS (
+                SELECT x.id, x.event_id FROM expenses x JOIN receipts r ON r.expense_id=x.id
+                WHERE r.id=$1 AND r.group_id=$2 AND r.created_by=$3
+             ), reset_event AS (
+                UPDATE events SET total_price=NULL, paid_by=NULL
+                WHERE id IN (SELECT event_id FROM target) RETURNING id
+             )
+             DELETE FROM expenses WHERE id IN (SELECT id FROM target) RETURNING id`,
             [getReceiptId(req), req.params.tripId, req.session.user.id]
         );
         if (!result.rows.length) {

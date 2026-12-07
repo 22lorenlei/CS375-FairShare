@@ -46,6 +46,7 @@ CREATE TABLE events (
 	start_time TIME,
 	end_time TIME,
 	location VARCHAR(100),
+    flight_group_id UUID,
     expense_category VARCHAR(30),
     paid_by INTEGER REFERENCES users(id)
 );
