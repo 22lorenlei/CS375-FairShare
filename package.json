@@ -27,5 +27,8 @@
     "express-session": "^1.19.0",
     "nodemon": "^3.1.14",
     "pg": "^8.23.1"
+  },
+  "scripts": {
+    "start": "cd app && node server.js"
   }
 }
