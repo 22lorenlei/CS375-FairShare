@@ -2,39 +2,32 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>FairShare - Log In</title>
   <link rel="stylesheet" href="login.css">
+  <link rel="stylesheet" href="theme.css">
 </head>
-<body>
-
-    <form id="login-form">
-        <div class="auth-container">
-        <h1 class="brand-title">FairShare</h1>
-        <p class="brand-subtitle">Plan Trips. Share Expenses. Travel Together.</p>
-
-        <div class="tabs">
-        <a class="tab active">Log In</a>
-        </div>
-
-        <div class="form-group">
-        <label for="email">Email</label>
-        <input type="email" id="email" placeholder="you@example.com" required>
-        </div>
-
-        <div class="form-group">
-        <label for="password">Password</label>
-        <input type="password" id="password" placeholder="••••••••">
-        </div>
-
+<body data-page="login">
+  <main class="auth-shell">
+    <aside class="auth-story">
+      <div class="auth-wordmark">FairShare</div>
+      <div class="auth-story-copy"><p class="auth-kicker">GO PLACES. TOGETHER.</p><h2>Good trips start<br>with good company.</h2><p>Make the plans. Share the costs.<br>Keep the memories.</p></div>
+      <img class="auth-art" src="travel-scene.svg" alt="" width="600" height="420">
+    </aside>
+    <section class="auth-container" aria-labelledby="auth-title">
+      <p class="auth-kicker">YOUR NEXT ADVENTURE IS WAITING</p>
+      <h1 class="brand-title" id="auth-title">Welcome back.</h1>
+      <p class="brand-subtitle">Your people, plans, and shared costs. Right here.</p>
+      <div class="tabs"><a href="login.html" class="tab active" aria-current="page">Log in</a><a href="register.html" class="tab">Create account</a></div>
+      <form id="login-form">
+        <div class="form-group"><label for="email">Email</label><input type="email" id="email" placeholder="you@example.com" autocomplete="email" required></div>
+        <div class="form-group"><label for="password">Password</label><input type="password" id="password" placeholder="Enter your password" autocomplete="current-password"></div>
         <button type="submit" id="submit">Log In</button>
-    </form>
-    <div id="message"></div>
-
-    <p class="footer-text">
-      Don't have an account? <a href="register.html">Create an account</a>
-    </p>
-  </div>
-
+      </form>
+      <div id="message" role="status" aria-live="polite"></div>
+      <p class="footer-text">New around here? <a href="register.html">Create an account</a></p>
+    </section>
+  </main>
   <script src="login.js"></script>
 </body>
 </html>

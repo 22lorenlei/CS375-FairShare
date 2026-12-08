@@ -6,8 +6,9 @@
     <title>FairShare - Receipts</title>
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="receipts.css">
+    <link rel="stylesheet" href="theme.css">
 </head>
-<body>
+<body data-page="receipts">
 <div id="navbar"></div>
 <main class="container">
     <div id="trip-header"></div>
@@ -23,6 +24,8 @@
     <h2 id="receiptEditorTitle">Add Receipt</h2>
     <p class="receipt-muted">Items are shared equally by selected members. Tax and tip follow each person's item subtotal.</p>
     <form id="receiptForm">
+        <label>Itinerary event (optional)<select id="receiptEvent"><option value="">No linked event</option></select></label>
+        <p class="receipt-muted">Choose a planned event to update its actual cost in Itinerary, Expenses, and Overview. Each event can have one receipt.</p>
         <div class="receipt-fields">
             <label>Store / Receipt name<input id="receiptTitle" maxlength="150" required></label>
             <label>Date<input id="receiptDate" type="date" required></label>

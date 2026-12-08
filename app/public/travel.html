@@ -1,76 +1,48 @@
 <!doctype html>
-<html>
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>FairShare - Travel</title>
-
-    <link rel="stylesheet" href="style.css" />
-  </head>
-
-  <body>
-    <div id="navbar"></div>
-
-    <main class="container">
-      <div id="trip-header"></div>
-
-      <div class="trip-content travel-page">
-        <h2>Travel</h2>
-
-        <p class="subtitle">
-          Search for flights, hotels, and activities for this trip.
-        </p>
-
-        <hr />
-
-        <h2>Search Flights</h2>
-
-        <label for="origin">Flying From</label>
-
-        <input id="origin" type="text" placeholder="PHL" />
-
-        <br /><br />
-
-        <button id="search-flights" class="dark-button">Search Flights</button>
-
-        <p id="message"></p>
-
-        <div id="flight-results"></div>
-
-        <hr />
-
-        <h2>Search Hotels</h2>
-
-        <label for="hotel-check-in">Check In</label>
-        <input id="hotel-check-in" type="date" />
-
-        <label for="hotel-check-out">Check Out</label>
-        <input id="hotel-check-out" type="date" />
-
-        <br /><br />
-
-        <button id="search-hotels" class="dark-button">Search Hotels</button>
-
-        <p id="hotel-message"></p>
-
-        <div id="hotel-results"></div>
-
-        <hr />
-
-        <h2>Search Activities</h2>
-
-        <button id="search-activities" class="dark-button">
-          Search Activities
-        </button>
-
-        <p id="activity-message"></p>
-
-        <div id="activity-results"></div>
-      </div>
-    </main>
-
-    <script src="trip-navbar.js"></script>
-    <script src="travel.js"></script>
-  </body>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="theme.css">
+</head>
+<body data-page="travel">
+<div id="navbar"></div>
+<main class="container">
+    <div id="trip-header"></div>
+    <div class="travel-page">
+        <div class="page-heading">
+            <div><p class="section-kicker">MAKE THE TRIP YOURS</p><h1>Travel</h1><p>Find your way there, your place to stay, and your next great story.</p></div>
+        </div>
+        <section class="travel-search-panel" aria-labelledby="flights-title">
+            <div class="travel-section-heading"><span class="travel-type">GETTING THERE</span><h2 id="flights-title">Search Flights</h2><p>Find a fare for your whole group, with your trip dates already taken care of.</p></div>
+            <div class="travel-controls">
+                <div class="travel-field"><label for="origin">Flying from</label><input id="origin" type="text" placeholder="Airport code, e.g. PHL"></div>
+                <button id="search-flights" class="dark-button">Search Flights</button>
+            </div>
+            <p id="message" class="travel-message" role="status" aria-live="polite"></p>
+            <div id="flight-results" class="travel-results"></div>
+        </section>
+        <section class="travel-search-panel" aria-labelledby="hotels-title">
+            <div class="travel-section-heading"><span class="travel-type">FEEL AT HOME, AWAY</span><h2 id="hotels-title">Search Hotels</h2><p>Stay in one spot or mix it up. Choose dates within your trip for each hotel.</p></div>
+            <div class="travel-controls">
+                <div class="travel-field"><label for="hotel-check-in">Check in</label><input id="hotel-check-in" type="date"></div>
+                <div class="travel-field"><label for="hotel-check-out">Check out</label><input id="hotel-check-out" type="date"></div>
+                <button id="search-hotels" class="dark-button">Search Hotels</button>
+            </div>
+            <p id="hotel-message" class="travel-message" role="status" aria-live="polite"></p>
+            <div id="hotel-results" class="travel-results"></div>
+        </section>
+        <section class="travel-search-panel" aria-labelledby="activities-title">
+            <div class="travel-section-heading"><span class="travel-type">THE MEMORABLE PART</span><h2 id="activities-title">Search Activities</h2><p>Discover something worth making time for, and add it to the group's plans.</p></div>
+            <button id="search-activities" class="dark-button">Search Activities</button>
+            <p id="activity-message" class="travel-message" role="status" aria-live="polite"></p>
+            <div id="activity-results" class="travel-results"></div>
+        </section>
+    </div>
+</main>
+<script src="trip-navbar.js"></script>
+<script src="travel.js"></script>
+</body>
 </html>

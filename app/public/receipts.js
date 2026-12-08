@@ -14,6 +14,7 @@ let itemsDiv = document.getElementById("receiptItems");
 let formMessage = document.getElementById("receiptFormMessage");
 let saving = false;
 let editingId = null;
+let receiptEvents = [];
 
 // Helpers for creating receipt content safely.
 function element(tag, text, className) {
@@ -320,7 +321,29 @@ function addItem(item) {
     updatePreview();
 }
 
-function showEditor(receipt) {
+document.getElementById("receiptEvent").addEventListener("change", function () {
+    let event = receiptEvents.find(function (item) {
+        return item.id === Number(this.value);
+    }, this);
+    if (!event) return;
+    document.getElementById("receiptTitle").value = event.event_name || "";
+    if (event.date) document.getElementById("receiptDate").value = event.date;
+    let category = event.expense_category || ({
+        flight: "Transportation", hotel: "Lodging", food: "Food",
+        excursion: "Activities", activity: "Activities", activities: "Activities"
+    })[String(event.category).toLowerCase()] || "Other";
+    document.getElementById("receiptCategory").value = category;
+    if (event.paid_by) document.getElementById("receiptPaidBy").value = event.paid_by;
+});
+
+async function showEditor(receipt) {
+    try {
+        let result = await request("/trips/" + tripId + "/receipt-events");
+        receiptEvents = result.events;
+    } catch (error) {
+        pageMessage.textContent = error.message;
+        return;
+    }
     editingId = receipt ? receipt.id : null;
     receiptForm.reset();
     itemsDiv.replaceChildren();
@@ -356,6 +379,19 @@ function showEditor(receipt) {
     } else {
         addItem();
     }
+    let eventSelect = document.getElementById("receiptEvent");
+    eventSelect.replaceChildren(element("option", "No linked event"));
+    eventSelect.firstChild.value = "";
+    receiptEvents.forEach(function (event) {
+        if (event.receipt_id && (!receipt || event.receipt_id !== receipt.id)) {
+            return;
+        }
+        let option = element("option", event.event_name + " · " + (event.date || "No date") + " · " + event.category);
+        option.value = event.id;
+        eventSelect.appendChild(option);
+    });
+    eventSelect.value = receipt && receipt.event_id ? receipt.event_id : "";
+    eventSelect.disabled = Boolean(receipt);
     editor.showModal();
 }
 
@@ -432,6 +468,7 @@ receiptForm.addEventListener("submit", async function (event) {
         button.disabled = true;
 
         let body = {
+            eventId: document.getElementById("receiptEvent").value || null,
             title: document.getElementById("receiptTitle").value.trim(),
             date: document.getElementById("receiptDate").value,
             category: document.getElementById("receiptCategory").value,

@@ -2,19 +2,25 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>FairShare - Create Account</title>
   <link rel="stylesheet" href="login.css">
+    <link rel="stylesheet" href="theme.css">
 </head>
-<body>
+<body data-page="register">
 
-  <div class="auth-container">
-    <h1 class="brand-title">FairShare</h1>
-    <p class="brand-subtitle">Plan Trips. Share Expenses. Travel Together.</p>
+  <main class="auth-shell">
+    <aside class="auth-story">
+      <div class="auth-wordmark">FairShare</div>
+      <div class="auth-story-copy"><p class="auth-kicker">GO PLACES. TOGETHER.</p><h2>Good trips start<br>with good company.</h2><p>Make the plans. Share the costs.<br>Keep the memories.</p></div>
+      <img class="auth-art" src="travel-scene.svg" alt="" width="600" height="420">
+    </aside>
+  <section class="auth-container" aria-labelledby="auth-title">
+    <p class="auth-kicker">A LITTLE PLANNING. A LOT TO LOOK FORWARD TO.</p>
+    <h1 class="brand-title" id="auth-title">Let’s go somewhere.</h1>
+    <p class="brand-subtitle">Your next group trip starts here.</p>
 
-    <div class="tabs">
-      <a class="tab active">Register</a>
-      <!--<a href="register.html" class="tab">Sign Up</a>-->
-    </div>
+    <div class="tabs"><a href="login.html" class="tab">Log in</a><a href="register.html" class="tab active" aria-current="page">Create account</a></div>
 
     <form id="register-form">
 
@@ -50,8 +56,9 @@
     <p class="footer-text">
       Already have an account? <a href="login.html">Log In</a>
     </p>
-  </div>
+  </section>
 
+  </main>
   <script src="register.js"></script>
 </body>
 </html>

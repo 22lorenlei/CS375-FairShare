@@ -93,11 +93,14 @@ function showBalances(balances) {
     let links = document.createElement("div");
     links.className = "dashboard-receipt-links";
     for (let j = 0; j < balance.trips.length; j++) {
-      let link = document.createElement("a");
-      link.href =
-        "/receipts.html?tripId=" + encodeURIComponent(balance.trips[j].id);
-      link.textContent = balance.trips[j].name + " receipts";
-      links.appendChild(link);
+      let trip = balance.trips[j];
+      for (let source of trip.sources || ["receipt"]) {
+        let link = document.createElement("a");
+        let page = source === "expense" ? "trip-details.html" : "receipts.html";
+        link.href = "/" + page + "?tripId=" + encodeURIComponent(trip.id);
+        link.textContent = trip.name + (source === "expense" ? " expenses" : " receipts");
+        links.appendChild(link);
+      }
     }
     details.appendChild(links);
     let amount = document.createElement("strong");
@@ -112,19 +115,35 @@ function showBalances(balances) {
   if (!oweList.children.length) {
     let empty = document.createElement("p");
     empty.className = "dashboard-empty";
-    empty.textContent = "No amounts owed based on your receipt splits.";
+    empty.textContent = "No amounts owed based on your shared costs.";
     oweList.appendChild(empty);
   }
   if (!owedList.children.length) {
     let empty = document.createElement("p");
     empty.className = "dashboard-empty";
-    empty.textContent = "No one owes you based on your receipt splits.";
+    empty.textContent = "No one owes you based on your shared costs.";
     owedList.appendChild(empty);
   }
 }
 
 // Build one card for each trip and count the trips that are not finished.
 function showTrips(trips) {
+  // Put the trips happening now and coming up before past trips.
+  trips = trips.slice();
+  let statusOrder = ["In progress", "Upcoming", "Dates not set", "Past"];
+  trips.sort(function (a, b) {
+    let aStatus = tripStatus(a);
+    let bStatus = tripStatus(b);
+    let order = statusOrder.indexOf(aStatus) - statusOrder.indexOf(bStatus);
+    if (order !== 0) {
+      return order;
+    }
+    if (aStatus === "Past") {
+      return (b.end_date || "").localeCompare(a.end_date || "");
+    }
+    return (a.start_date || "").localeCompare(b.start_date || "");
+  });
+
   let list = document.getElementById("dashboard-trips");
   list.replaceChildren();
   let activeCount = 0;
@@ -247,6 +266,11 @@ function loadDashboard() {
       document.getElementById("owed-to-you").textContent = dollars(
         data.owed_to_you_cents,
       );
+      let unassigned = document.getElementById("unassigned-expenses");
+      let count = data.unassigned_expense_count || 0;
+      unassigned.hidden = count === 0;
+      unassigned.textContent = count + (count === 1 ? " expense is" : " expenses are") +
+        " excluded from balances until a price and payer are assigned on the Expenses page.";
       showBalances(data.balances);
       showTrips(data.trips);
       dashboardMessage.textContent = "";
