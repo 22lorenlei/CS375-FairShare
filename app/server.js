@@ -31,7 +31,7 @@ const env = {
 	port: Number(process.env.DB_PORT || fileEnv.port || 5432),
 	duffelToken: process.env.DUFFEL_TOKEN || fileEnv.duffel_token,
 	serpapiKey: process.env.SERPAPI_KEY || fileEnv.serpapi_key,
-	sessionSecret: process.env.SESSION_SECRET || fileEnv.session_secret
+	sessionSecret: process.env.SESSION_SECRET || fileEnv.session_secret || "some-secret-123"
 };
 
 
@@ -2812,6 +2812,6 @@ app.get("/autoPopulateFriends", requireLogin, async (req, res) => {
 
 });
 
-app.listen(port, hostname, () => {
-    console.log(`Listening at http://${hostname}:${port}`);
+app.listen(port, "0.0.0.0", () => {
+    console.log(`Listening on port ${port}`);
 });
