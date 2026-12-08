@@ -11,11 +11,55 @@ const { calculate: calculateReceipt } = require("./public/receipt-math");
 
 const app = express();
 
-const port = 3000;
+const port = process.env.PORT || 3000;
+
+app.set("trust proxy", 1);
+let fileEnv = {};
+try {
+	fileEnv = require("../env.json");
+} catch (error) {
+	if (error.code !== "MODULE_NOT_FOUND") {
+		throw error;
+	}
+}
+
+const env = {
+	user: process.env.DB_USER || fileEnv.user,
+	host: process.env.DB_HOST || fileEnv.host,
+	database: process.env.DB_NAME || fileEnv.database,
+	password: process.env.DB_PASSWORD || fileEnv.password,
+	port: Number(process.env.DB_PORT || fileEnv.port || 5432),
+	duffelToken: process.env.DUFFEL_TOKEN || fileEnv.duffel_token,
+	serpapiKey: process.env.SERPAPI_KEY || fileEnv.serpapi_key,
+	sessionSecret: process.env.SESSION_SECRET || fileEnv.session_secret
+};
+
+
 const hostname = "localhost";
 
-const env = require("../env.json");
-const pool = new pg.Pool(env);
+//const env = require("../env.json");
+//const pool = new pg.Pool(env);
+
+let isRender = Boolean(process.env.DATABASE_URL || process.env.RENDER);
+
+let poolConfig;
+if (process.env.DATABASE_URL) {
+	poolConfig = {
+		connectionString: process.env.DATABASE_URL,
+		ssl: { rejectUnauthorized: false },
+	};
+} else {
+	poolConfig = {
+		user: env.user,
+		host: env.host,
+		database: env.database,
+		password: env.password,
+		port: env.port,
+		ssl: isRender,
+	};
+}
+
+const pool = new pg.Pool(poolConfig);
 
 app.use("/trips/:tripId/receipts", express.json({ limit: "8mb" }));
 app.use(express.json());
