@@ -34,6 +34,7 @@ const env = {
 	sessionSecret: process.env.SESSION_SECRET || fileEnv.session_secret || "some-secret-123"
 };
 
+console.log("Environment");
 console.log(env);
 
 
@@ -60,6 +61,9 @@ if (process.env.DATABASE_URL) {
 		ssl: isRender,
 	};
 }
+
+console.log("Pool Config");
+console.log(poolConfig);
 
 const pool = new pg.Pool(poolConfig);
 
