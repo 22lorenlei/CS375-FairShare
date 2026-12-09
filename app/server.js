@@ -29,9 +29,9 @@ const env = {
 	database: process.env.DB_NAME || fileEnv.database,
 	password: process.env.DB_PASSWORD || fileEnv.password,
 	port: Number(process.env.DB_PORT || fileEnv.port || 5432),
-	duffelToken: process.env.DUFFEL_TOKEN || fileEnv.duffel_token,
-	serpapiKey: process.env.SERPAPI_KEY || fileEnv.serpapi_key,
-	sessionSecret: process.env.SESSION_SECRET || fileEnv.session_secret || "some-secret-123"
+	duffel_token: process.env.DUFFEL_TOKEN || fileEnv.duffel_token,
+	serpapi_key: process.env.SERPAPI_KEY || fileEnv.serpapi_key,
+	session_secret: process.env.SESSION_SECRET || fileEnv.session_secret || "some-secret-123"
 };
 
 console.log("Environment");
