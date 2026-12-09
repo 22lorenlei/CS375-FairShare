@@ -1819,6 +1819,9 @@ app.get("/api/trips/:tripId/flights", requireLogin, requireTripMember, (req, res
         console.log(error);
       }
 
+      console.log("ERROR _____________");
+      console.log(error);
+
       res.status(500);
       res.json({
         error: "Unable to search flights",
