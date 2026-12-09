@@ -34,6 +34,8 @@ const env = {
 	sessionSecret: process.env.SESSION_SECRET || fileEnv.session_secret || "some-secret-123"
 };
 
+console.log(env);
+
 
 const hostname = "localhost";
 
