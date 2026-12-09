@@ -85,7 +85,7 @@ app.use(session({
         pool: pool,
         createTableIfMissing: true
     }),
-    secret: env.sessionSecret,
+    secret: env.session_secret,
     resave: false,
     saveUninitialized: false,
     cookie: {
