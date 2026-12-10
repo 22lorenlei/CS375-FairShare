@@ -32,6 +32,12 @@ function minutesFromTime(time) {
     return Number(parts[0]) * 60 + Number(parts[1]);
 }
 
+function timeInputValue(minutes) {
+    let hour = String(Math.floor(minutes / 60)).padStart(2, "0");
+    let minute = String(minutes % 60).padStart(2, "0");
+    return hour + ":" + minute;
+}
+
 function timeLabel(minutes) {
     let hour = Math.floor(minutes / 60) % 24;
     let minute = String(minutes % 60).padStart(2, "0");
@@ -326,7 +332,10 @@ function showDay() {
     document.getElementById("calendarTitle").textContent = currentDate.toLocaleDateString("en-US", {
         weekday: "long", month: "long", day: "numeric", year: "numeric"
     });
-    document.getElementById("dayAdd").hidden = !isTripDate(date);
+    let canAdd = isTripDate(date);
+    document.getElementById("dayAdd").hidden = !canAdd;
+    timeline.style.cursor = canAdd ? "pointer" : "";
+    timeline.title = canAdd ? "Click an empty time to add an event" : "";
     document.getElementById("emptyDay").hidden = dayEvents.length > 0;
     timeline.replaceChildren();
     untimed.replaceChildren();
@@ -452,6 +461,39 @@ document.getElementById("backToMonth").addEventListener("click", function () {
 document.getElementById("dayAdd").addEventListener("click", function () {
     addEvent(dateText(currentDate));
 });
+
+document.getElementById("dayEvents").addEventListener("click", function (event) {
+    if (event.target !== this) return;
+    let date = dateText(currentDate);
+    if (!isTripDate(date)) return;
+
+    // Measure from the top of the full day, including the hours scrolled out of view.
+    let grid = this.getBoundingClientRect();
+    let y = event.clientY - grid.top;
+    if (y < 0 || y >= grid.height) return;
+    let slot = Math.floor(y * 96 / grid.height);
+    let start = slot * 15;
+    let end = start + 30;
+    let endDate = date;
+
+    if (end >= 1440) {
+        let tomorrow = new Date(currentDate);
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        let nextDate = dateText(tomorrow);
+        if (isTripDate(nextDate)) {
+            endDate = nextDate;
+            end -= 1440;
+        } else {
+            end = 23 * 60 + 59;
+        }
+    }
+
+    addEvent(date);
+    document.getElementById("eventEndDate").value = endDate;
+    document.getElementById("eventStartTime").value = timeInputValue(start);
+    document.getElementById("eventEndTime").value = timeInputValue(end);
+});
+
 document.getElementById("today").addEventListener("click", function () {
     currentDate = new Date();
     showCalendar();
