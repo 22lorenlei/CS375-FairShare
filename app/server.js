@@ -14,6 +14,8 @@ const app = express();
 const port = process.env.PORT || 3000;
 
 app.set("trust proxy", 1);
+
+// Try to find env.json
 let fileEnv = {};
 try {
 	fileEnv = require("../env.json");
@@ -23,6 +25,7 @@ try {
 	}
 }
 
+// We check render environment, fallback our json
 const env = {
 	user: process.env.DB_USER || fileEnv.user,
 	host: process.env.DB_HOST || fileEnv.host,
@@ -43,10 +46,12 @@ const hostname = "localhost";
 //const env = require("../env.json");
 //const pool = new pg.Pool(env);
 
+// check render
 let isRender = Boolean(process.env.DATABASE_URL || process.env.RENDER);
 
 let poolConfig;
 if (process.env.DATABASE_URL) {
+	// use render
 	poolConfig = {
 		connectionString: process.env.DATABASE_URL,
 		ssl: { rejectUnauthorized: false },
